@@ -112,3 +112,32 @@ func Register(dir string) error {
 	}
 	return nil
 }
+
+// Remove drops a store directory (compared as an absolute path), reporting
+// whether it was present.
+func (r *HubRegistry) Remove(dir string) bool {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		abs = dir
+	}
+	for i, p := range r.Projects {
+		if p == abs {
+			r.Projects = append(r.Projects[:i:i], r.Projects[i+1:]...)
+			return true
+		}
+	}
+	return false
+}
+
+// Unregister removes dir from the global registry and saves, reporting
+// whether it was registered. It is a no-op when the entry is absent.
+func Unregister(dir string) (bool, error) {
+	r, err := LoadRegistry()
+	if err != nil {
+		return false, err
+	}
+	if !r.Remove(dir) {
+		return false, nil
+	}
+	return true, r.Save()
+}

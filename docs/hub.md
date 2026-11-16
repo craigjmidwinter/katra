@@ -69,7 +69,8 @@ Livereload is global: a change in any store reloads every open tab.
 ## Running it at login
 
 ```bash
-katra hub install        # macOS: a launchd agent on port 4200
+katra hub install --dry-run   # any OS: print the plist and paths, change nothing
+katra hub install             # macOS: a launchd agent on port 4200
 katra hub uninstall
 ```
 

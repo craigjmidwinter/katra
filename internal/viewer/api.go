@@ -79,10 +79,10 @@ func HubSnapshot(projects []HubProject) APISnapshot {
 	}
 
 	for _, p := range projects {
-		entries, _ := p.Store.ListNodes("entry")
-		tasks, _ := p.Store.ListNodes("task")
-		epics, _ := p.Store.ListNodes("epic")
-		decisions, _ := p.Store.ListNodes("decision")
+		entries, _ := hubNodes.list(p.Store, "entry")
+		tasks, _ := hubNodes.list(p.Store, "task")
+		epics, _ := hubNodes.list(p.Store, "epic")
+		decisions, _ := hubNodes.list(p.Store, "decision")
 
 		title := p.Store.Config.Title
 		if title == "" {

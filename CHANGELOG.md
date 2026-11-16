@@ -19,9 +19,17 @@ first release, everything lands under `[Unreleased]`.
   `javascript:` links in entries no longer run, and remote images and frames are
   blocked. This changes existing content: see
   [the migration note](docs/components.md#migrating-to-the-opaque-origin-sandbox).
+- **Hub links encode the project id and slug.** They pass `core.Slugify`
+  today, so no link changes, but the hub reads them from other repos' trees
+  and no longer relies on that. Links in pages are also attribute-escaped.
 
 ### Added
 
+- **`katra setup --uninstall`** reverses setup in one command: the skill,
+  katra's Claude Code hooks, the post-commit block and the hub registry entry.
+  It keeps your other settings and never touches `katra/`.
+- **`katra hub install --dry-run`** prints the launchd plist, the paths and
+  the `launchctl` commands without writing anything, on any OS.
 - **`rawHTML: allow|sanitize`** in `config.yml`. `sanitize` strips raw HTML from
   entries; the default keeps it.
 - **Windows release support.** Tagged releases now include amd64 and arm64 zip
@@ -68,3 +76,11 @@ first release, everything lands under `[Unreleased]`.
 - **`katra build`**, a self-contained static site — `index.html`, `data.json`,
   media, no external requests — and `katra build --all` for the hub's
   cross-project equivalent.
+
+### Changed
+
+- **The hub parses each project once, not once a request.** Parsed nodes are
+  cached per store and type, and reused only while every file's name, size
+  and mtime is unchanged, so an edit shows on the next load as before. On 15
+  projects of 100 nodes, a hub index render went from 3.9 s to 0.5–0.8 s on a
+  slow disk; what remains is the stat a file that keeps the cache exact.

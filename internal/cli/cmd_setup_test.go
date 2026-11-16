@@ -1,0 +1,129 @@
+package cli
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/craigjmidwinter/katra/internal/core"
+)
+
+// TestSetupUninstallReversesSetup runs setup then setup --uninstall in a
+// throwaway repo with a throwaway registry, and checks that everything setup
+// created is gone, that a hook the user added to settings.json survives, and
+// that the store is untouched. A second uninstall must be a clean no-op.
+func TestSetupUninstallReversesSetup(t *testing.T) {
+	repo := t.TempDir()
+	if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
+		t.Skipf("git init: %v: %s", err, out)
+	}
+	t.Setenv("KATRA_REGISTRY", filepath.Join(t.TempDir(), "registry.yml"))
+	t.Setenv("KATRA_DIR", "")
+	t.Setenv("DEVLOG_DIR", "")
+	t.Chdir(repo)
+
+	run := func(args ...string) {
+		t.Helper()
+		cmd := setupCmd()
+		cmd.SetArgs(args)
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("setup %v: %v", args, err)
+		}
+	}
+	run()
+
+	storeDir := filepath.Join(repo, core.DefaultDirName)
+	skill := filepath.Join(repo, ".claude", "skills", "katra", "SKILL.md")
+	settingsPath := filepath.Join(repo, ".claude", "settings.json")
+	postCommit := filepath.Join(repo, ".git", "hooks", "post-commit")
+	for _, p := range []string{skill, settingsPath, postCommit} {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("setup did not create %s: %v", p, err)
+		}
+	}
+
+	if reg, err := core.LoadRegistry(); err != nil || len(reg.Projects) != 1 {
+		t.Fatalf("setup did not register the store: %v %v", reg, err)
+	}
+
+	// A user hook under an event katra also uses, and an unrelated setting.
+	var settings map[string]any
+	b, _ := os.ReadFile(settingsPath)
+	if err := json.Unmarshal(b, &settings); err != nil {
+		t.Fatal(err)
+	}
+	hooks := settings["hooks"].(map[string]any)
+	userHook := map[string]any{"hooks": []any{map[string]any{"type": "command", "command": "echo mine"}}}
+	hooks["Stop"] = append(hooks["Stop"].([]any), userHook)
+	settings["model"] = "opus"
+	b, _ = json.Marshal(settings)
+	if err := os.WriteFile(settingsPath, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	run("--uninstall")
+
+	if _, err := os.Stat(filepath.Dir(skill)); !os.IsNotExist(err) {
+		t.Errorf("skill dir still present (stat err %v)", err)
+	}
+	if _, err := os.Stat(postCommit); !os.IsNotExist(err) {
+		t.Errorf("post-commit hook still present (stat err %v)", err)
+	}
+	b, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatalf("settings.json with a user hook was deleted: %v", err)
+	}
+	if strings.Contains(string(b), "katra") {
+		t.Errorf("katra hooks left in settings.json:\n%s", b)
+	}
+	if !strings.Contains(string(b), "echo mine") || !strings.Contains(string(b), `"model": "opus"`) {
+		t.Errorf("user settings lost:\n%s", b)
+	}
+	reg, err := core.LoadRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reg.Projects) != 0 { // the registry is this test's own
+		t.Errorf("registry still lists %v", reg.Projects)
+	}
+	if _, err := os.Stat(filepath.Join(storeDir, core.ConfigFile)); err != nil {
+		t.Errorf("uninstall touched the store: %v", err)
+	}
+
+	run("--uninstall") // idempotent
+}
+
+// TestRemoveKatraHooksLeavesInvalidJSONAlone guards the one case where
+// uninstall must refuse rather than rewrite: a settings file it cannot parse.
+func TestRemoveKatraHooksLeavesInvalidJSONAlone(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "settings.json")
+	orig := []byte(`{"hooks": {"Stop": [ katra agent-hook stop`)
+	if err := os.WriteFile(p, orig, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := removeKatraHooks(p); err == nil {
+		t.Error("want an error for invalid JSON")
+	}
+	if b, _ := os.ReadFile(p); string(b) != string(orig) {
+		t.Errorf("invalid settings.json was rewritten: %s", b)
+	}
+}
+
+// TestRemoveKatraHooksDeletesFileLeftEmpty covers a settings.json that only
+// ever held katra's hooks: nothing of the user's remains, so the file goes.
+func TestRemoveKatraHooksDeletesFileLeftEmpty(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "settings.json")
+	if err := mergeKatraHooks(p, true); err != nil {
+		t.Fatal(err)
+	}
+	n, err := removeKatraHooks(p)
+	if err != nil || n != 7 {
+		t.Fatalf("removeKatraHooks = %d, %v; want 7 groups removed", n, err)
+	}
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Errorf("empty settings.json not removed (stat err %v)", err)
+	}
+}

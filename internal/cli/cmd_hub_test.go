@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -19,5 +21,48 @@ func TestHubPlist(t *testing.T) {
 		if !strings.Contains(p, want) {
 			t.Errorf("plist missing %q\n%s", want, p)
 		}
+	}
+}
+
+// TestHubPlistEscapesPaths guards the plist against a path holding XML
+// metacharacters, which would otherwise make launchd refuse the agent.
+func TestHubPlistEscapesPaths(t *testing.T) {
+	p := hubPlist("/Users/a&b/bin/katra", 4200, "/Users/a&b/<log>")
+	if strings.Contains(p, "a&b") || strings.Contains(p, "<log>") {
+		t.Errorf("plist carries raw XML metacharacters:\n%s", p)
+	}
+	if !strings.Contains(p, "<string>/Users/a&amp;b/bin/katra</string>") {
+		t.Errorf("binary path not escaped as XML text:\n%s", p)
+	}
+}
+
+// TestHubInstallDryRunWritesNothing runs `hub install --dry-run` against a
+// throwaway HOME: it must print the plist and its path on any OS and leave
+// LaunchAgents untouched.
+func TestHubInstallDryRunWritesNothing(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	cmd := hubInstallCmd()
+	var out strings.Builder
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--dry-run", "--port", "4321"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+	got := out.String()
+	plistPath := filepath.Join(home, "Library", "LaunchAgents", hubLaunchLabel+".plist")
+	for _, want := range []string{
+		"dry run: nothing written",
+		"would write   " + plistPath + " (new file)",
+		"launchctl load -w " + plistPath,
+		"<string>4321</string>",
+		filepath.Join(home, "Library", "Logs", "katra-hub.log"),
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("dry-run output missing %q:\n%s", want, got)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, "Library")); !os.IsNotExist(err) {
+		t.Errorf("dry run created %s (stat err %v)", filepath.Join(home, "Library"), err)
 	}
 }

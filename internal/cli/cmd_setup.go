@@ -31,12 +31,19 @@ const (
 )
 
 func setupCmd() *cobra.Command {
-	var noGate bool
+	var noGate, uninstall bool
 	cmd := &cobra.Command{
 		Use:   "setup",
 		Short: "Install Katra's Claude Code integration plus portable Git auto-stamp",
+		Long: "Install Katra's Claude Code integration plus portable Git auto-stamp.\n\n" +
+			"--uninstall reverses it: the skill, katra's hooks in .claude/settings.json,\n" +
+			"the git post-commit block and the hub registry entry. It never touches\n" +
+			"the katra/ store, which is your log.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			wd, _ := os.Getwd()
+			if uninstall {
+				return setupUninstall(wd)
+			}
 
 			// 1. Ensure a store exists.
 			s, err := resolveStore()
@@ -99,6 +106,7 @@ func setupCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&noGate, "no-gate", false, "install session nudges but not the blocking commit gate")
+	cmd.Flags().BoolVar(&uninstall, "uninstall", false, "remove everything setup installed, keeping the katra/ store")
 	return cmd
 }
 
@@ -197,4 +205,117 @@ func groupIsKatra(e any) bool {
 		}
 	}
 	return false
+}
+
+// setupUninstall reverses setup in the repo that holds the current store. It
+// removes only what setup writes and leaves the store alone: uninstalling the
+// automation is not abandoning the log. Each step is reported, including the
+// ones that found nothing, so a second run is a harmless no-op.
+func setupUninstall(wd string) error {
+	s, err := resolveStore()
+	if err != nil {
+		return fmt.Errorf("no katra store found — run `katra setup --uninstall` inside the repo setup ran in, or set KATRA_DIR: %w", err)
+	}
+	root := filepath.Dir(s.Dir)
+	if r, err := s.RepoRoot(); err == nil {
+		root = r
+	}
+
+	// 1. The skill. Only its own file and, if that leaves it empty, its
+	// directory: anything else a user put there stays.
+	skillPath := filepath.Join(root, ".claude", "skills", "katra", "SKILL.md")
+	switch err := os.Remove(skillPath); {
+	case err == nil:
+		_ = os.Remove(filepath.Dir(skillPath)) // fails, harmlessly, when not empty
+		fmt.Printf("✓ removed skill → %s\n", rel(wd, skillPath))
+	case os.IsNotExist(err):
+		fmt.Printf("· no skill at %s\n", rel(wd, skillPath))
+	default:
+		return fmt.Errorf("remove skill: %w", err)
+	}
+
+	// 2. katra's hooks in .claude/settings.json.
+	settingsPath := filepath.Join(root, ".claude", "settings.json")
+	switch n, err := removeKatraHooks(settingsPath); {
+	case err != nil:
+		return fmt.Errorf("settings.json: %w", err)
+	case n == 0:
+		fmt.Printf("· no katra hooks in %s\n", rel(wd, settingsPath))
+	default:
+		fmt.Printf("✓ removed %d katra hook entries → %s\n", n, rel(wd, settingsPath))
+	}
+
+	// 3. The git post-commit auto-stamp block.
+	if p, err := s.UninstallHook(); err != nil {
+		fmt.Printf("  (git hook not changed: %v)\n", err)
+	} else {
+		fmt.Printf("✓ git post-commit auto-stamp cleared → %s\n", rel(wd, p))
+	}
+
+	// 4. The hub registry entry.
+	if removed, err := core.Unregister(s.Dir); err != nil {
+		fmt.Printf("  (hub registry not changed: %v)\n", err)
+	} else if removed {
+		fmt.Printf("✓ removed from the katra hub registry\n")
+	} else {
+		fmt.Printf("· not in the katra hub registry\n")
+	}
+
+	fmt.Printf("\nKept %s — it is your log. `katra setup` reinstalls everything above.\n", rel(wd, s.Dir))
+	fmt.Printf("The hub launchd agent is machine-wide, not per repo: `katra hub uninstall` removes it.\n")
+	return nil
+}
+
+// removeKatraHooks deletes katra-owned hook groups from a Claude Code
+// settings.json, keeping everything else, and reports how many it removed.
+// Event keys and the hooks object are dropped once empty; the file itself is
+// deleted only when nothing at all is left in it. A missing file is zero.
+func removeKatraHooks(path string) (int, error) {
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return 0, nil
+	} else if err != nil {
+		return 0, err
+	}
+	settings := map[string]any{}
+	if err := json.Unmarshal(b, &settings); err != nil {
+		// Unlike setup, which overwrites from scratch, uninstall must not
+		// clobber a file it cannot read.
+		return 0, fmt.Errorf("not valid JSON, left unchanged — remove the katra entries by hand: %w", err)
+	}
+	hooks, _ := settings["hooks"].(map[string]any)
+	removed := 0
+	for event, v := range hooks {
+		list, ok := v.([]any)
+		if !ok {
+			continue
+		}
+		var kept []any
+		for _, g := range list {
+			if groupIsKatra(g) {
+				removed++
+			} else {
+				kept = append(kept, g)
+			}
+		}
+		if len(kept) == 0 {
+			delete(hooks, event)
+		} else {
+			hooks[event] = kept
+		}
+	}
+	if removed == 0 {
+		return 0, nil
+	}
+	if len(hooks) == 0 {
+		delete(settings, "hooks")
+	}
+	if len(settings) == 0 {
+		return removed, os.Remove(path)
+	}
+	out, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return 0, err
+	}
+	return removed, os.WriteFile(path, append(out, '\n'), 0o644)
 }
