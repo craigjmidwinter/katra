@@ -17,12 +17,9 @@
 # setting.
 name: Pages
 
+# Manual only, to stop hosted Actions spend (Craig, 2026-12-01). The site no
+# longer redeploys on push to main; run this from the Actions tab to publish.
 on:
-  push:
-    branches: [main]
-  # Runs on PRs too, without deploying, so a change that breaks the site fails
-  # in review rather than after merge.
-  pull_request:
   workflow_dispatch:
 
 permissions:

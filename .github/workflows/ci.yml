@@ -59,6 +59,9 @@ jobs:
 
   windows:
     name: Windows build / test
+    # Manual only, to stop hosted Actions spend (Craig, 2026-12-01). Windows
+    # minutes bill at twice Linux's; run it from the Actions tab when needed.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
       - name: Check out

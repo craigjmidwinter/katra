@@ -1,9 +1,8 @@
 name: Release
 
+# Manual only, to stop hosted Actions spend (Craig, 2026-12-01). A pushed v*
+# tag no longer releases by itself: dispatch this on the tag with dry_run off.
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       dry_run:
