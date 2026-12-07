@@ -100,8 +100,11 @@ func taskSpecCmd() *cobra.Command {
 			// authored in the same change; `katra doctor` is the blocking check.
 			nodes, _ := s.ListNodes()
 			root, _ := s.RepoRoot()
-			if kind, _ := core.ResolveSpec(nodes, root, ref); kind == "" {
+			switch kind, _ := core.ResolveSpec(nodes, root, ref); kind {
+			case "":
 				fmt.Printf("⚠ %s: spec %q resolves to neither a node nor a file yet — `katra doctor` will flag it until it does\n", e.Slug, ref)
+			case "outside":
+				fmt.Printf("⚠ %s: spec %q is outside the repository — not checked\n", e.Slug, ref)
 			}
 			fmt.Printf("✓ %s spec → %s (status: %s)\n", e.Slug, ref, e.FM.Status)
 			return nil

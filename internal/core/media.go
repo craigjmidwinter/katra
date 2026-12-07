@@ -63,6 +63,11 @@ func (s *Store) ImportMedia(src, name string) (string, error) {
 	if err := os.MkdirAll(s.MediaDir(), 0o755); err != nil {
 		return "", err
 	}
+	// --allow-external-media lets a server read such a directory. Nothing lets
+	// katra write into one.
+	if !s.readable(s.MediaDir()) {
+		return "", fmt.Errorf("media/ links outside the katra directory, so katra will not write into it — copy the file there yourself and reference it as media/%s", name)
+	}
 	dst := filepath.Join(s.MediaDir(), name)
 	// Lstat, so that a dangling link counts as taken and is not written through.
 	taken := func(p string) bool {

@@ -85,6 +85,9 @@ func FindStore(start string) (*Store, error) {
 }
 
 func openStore(dir string) (*Store, error) {
+	if linkedAway(dir) {
+		return nil, fmt.Errorf("%s: %w", dir, ErrLinkedStore)
+	}
 	cfg, err := loadConfig(dir)
 	if err != nil {
 		return nil, err
@@ -94,6 +97,9 @@ func openStore(dir string) (*Store, error) {
 
 // InitStore creates a new katra directory at dir with the given title.
 func InitStore(dir, title string) (*Store, error) {
+	if linkedAway(dir) {
+		return nil, fmt.Errorf("%s: %w", dir, ErrLinkedStore)
+	}
 	if fileExists(filepath.Join(dir, ConfigFile)) {
 		return nil, fmt.Errorf("katra already exists at %s", dir)
 	}
@@ -387,9 +393,10 @@ func EpicStatusDrift(nodes []Entry) []EpicDrift {
 // ResolveSpec resolves a task's `spec:` reference, in the order the format
 // contract specifies: first as a node slug in the katra (the same identity
 // rule as a `[[wikilink]]` — normalized and matched against nodes), otherwise
-// as a path relative to repoRoot. It returns the kind of match ("node" or
-// "file") and, for a node match, the resolved slug (which may differ from ref
-// itself, e.g. a filename-shaped ref normalizes the same way a wikilink
+// as a path relative to repoRoot. A path that leads out of repoRoot is
+// "outside", whether or not anything is there. It returns the kind of match
+// ("node", "file" or "outside") and, for a node match, the resolved slug
+// (which may differ from ref itself, e.g. a filename-shaped ref normalizes the same way a wikilink
 // target does). An empty kind means ref resolved to neither — the doctor and
 // viewer share this so the two agree on what counts as a dangling spec.
 func ResolveSpec(nodes []Entry, repoRoot, ref string) (kind, slug string) {
@@ -400,7 +407,14 @@ func ResolveSpec(nodes []Entry, repoRoot, ref string) (kind, slug string) {
 	if s := normalizeRef(ref); s != "" && KnownSlugs(nodes)[s] {
 		return "node", s
 	}
-	if repoRoot != "" && fileExists(filepath.Join(repoRoot, filepath.FromSlash(ref))) {
+	if repoRoot == "" {
+		return "", ""
+	}
+	path, inside := followInside(repoRoot, ref)
+	if !inside {
+		return "outside", ""
+	}
+	if fileExists(path) {
 		return "file", ""
 	}
 	return "", ""
