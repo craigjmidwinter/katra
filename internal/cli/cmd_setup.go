@@ -254,9 +254,15 @@ func withoutKatraHooks(groups []any) (kept []any, removed int) {
 // writeFileAtomic replaces path by writing beside it and renaming over it, so
 // an interrupted run leaves the old file or the new one, never half of one. A
 // symlinked path is followed, so the link survives, and an existing file keeps
-// its mode.
+// its mode. A dangling symlink is an error and nothing is written: replacing it
+// would break the user's link, and writing through it would create a file
+// somewhere they may not expect.
 func writeFileAtomic(path string, data []byte) error {
-	if target, err := filepath.EvalSymlinks(path); err == nil {
+	if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		target, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return fmt.Errorf("%s is a symlink that does not resolve, nothing written — fix or remove the link: %w", path, err)
+		}
 		path = target
 	}
 	mode := os.FileMode(0o644)
