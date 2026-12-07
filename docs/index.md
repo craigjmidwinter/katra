@@ -23,7 +23,7 @@ in, so the next session has something durable to pick up.
 Entries are markdown files in your repo. They can embed before/after sliders,
 galleries, video, callouts and arbitrary self-contained HTML. When you commit,
 the entry you were writing is stamped with that commit's hash and diffstat and
-drops into the log. A live page serves the whole thing on your LAN and reloads
+drops into the log. A live page serves the whole thing on localhost and reloads
 as you type.
 
 ```bash
@@ -53,7 +53,7 @@ history always loses.
 
 ![The Overview page: a Future → Now → Past spine, the current draft sitting at Now awaiting a stamp, and load-bearing decisions pulled into the right rail]({{ "/assets/screenshots/viewer-overview.png" | relative_url }})
 
-`katra serve` renders that spine as a live page on your LAN, reloading as you
+`katra serve` renders that spine as a live page, reloading as you
 write — no build step in between.
 
 ## Where to start

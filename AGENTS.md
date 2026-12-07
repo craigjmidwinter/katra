@@ -102,8 +102,9 @@ sessions must append the reasoning worth publishing themselves.
 
 ## Security notes
 
-- `katra serve` and `katra hub serve` bind all interfaces with no auth, by
-  documented design — never point them at untrusted networks in examples.
+- `katra serve` and `katra hub serve` have no auth, by documented design, and
+  bind loopback unless given `--lan` — never use `--lan` on untrusted networks in
+  examples.
 - `katra/.state/` (memory ledger, receipts) is local machine state and must
   stay gitignored; the memory-ingest pipeline quarantines secret-shaped
   strings and its test fixtures deliberately contain fake credentials

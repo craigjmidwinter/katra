@@ -24,19 +24,41 @@ const reloadClient = `
 // Serve runs a live-reloading dev server for the store. data.json is generated
 // per request (always fresh); a poll-based watcher reloads open tabs when any
 // entry or media file changes — no external watcher dependency.
-func Serve(s *core.Store, port int) error {
+func Serve(s *core.Store, port int, lan bool) error {
 	hub := &reloadHub{clients: map[chan string]struct{}{}}
 	go watch(s.Dir, hub)
 
-	addr := fmt.Sprintf(":%d", port)
+	ln, err := listen(port, lan)
+	if err != nil {
+		return err
+	}
 	fmt.Printf("\n  %s — live dev log\n", s.Config.Title)
 	fmt.Printf("  ───────────────────────────────\n")
+	printAddresses(port, lan)
+	fmt.Printf("  watching %s — open tabs reload on change. Ctrl-C to stop.\n\n", s.Dir)
+	return http.Serve(ln, serveHandler(s, hub))
+}
+
+// listen opens the servers' port. There is no authentication, so it is
+// reachable from this machine only unless the user asks for the network.
+func listen(port int, lan bool) (net.Listener, error) {
+	host := "127.0.0.1"
+	if lan {
+		host = ""
+	}
+	return net.Listen("tcp", fmt.Sprintf("%s:%d", host, port))
+}
+
+// printAddresses says where the page can be reached.
+func printAddresses(port int, lan bool) {
 	fmt.Printf("  local:   http://localhost:%d/\n", port)
+	if !lan {
+		return
+	}
 	for _, ip := range lanAddrs() {
 		fmt.Printf("  network: http://%s:%d/\n", ip, port)
 	}
-	fmt.Printf("  watching %s — open tabs reload on change. Ctrl-C to stop.\n\n", s.Dir)
-	return http.ListenAndServe(addr, serveHandler(s, hub))
+	fmt.Printf("  warning: no authentication — anyone on the network can read this page.\n")
 }
 
 // serveHandler is the dev server's whole HTTP surface, every route behind the

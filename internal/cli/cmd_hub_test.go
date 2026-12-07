@@ -66,3 +66,25 @@ func TestHubInstallDryRunWritesNothing(t *testing.T) {
 		t.Errorf("dry run created %s (stat err %v)", filepath.Join(home, "Library"), err)
 	}
 }
+
+// TestHubAgentIsLoopbackUnlessAsked: the plist carries --lan only when install
+// was given it.
+func TestHubAgentIsLoopbackUnlessAsked(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, lan := range []bool{false, true} {
+		args := []string{"--dry-run"}
+		if lan {
+			args = append(args, "--lan")
+		}
+		cmd := hubInstallCmd()
+		var out strings.Builder
+		cmd.SetOut(&out)
+		cmd.SetArgs(args)
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if got := strings.Contains(out.String(), "<string>--lan</string>"); got != lan {
+			t.Errorf("%v: plist carries --lan = %v:\n%s", args, got, out.String())
+		}
+	}
+}

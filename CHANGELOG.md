@@ -150,6 +150,10 @@ first release, everything lands under `[Unreleased]`.
 
 ### Changed
 
+- **`katra serve` and `katra hub serve` now listen on loopback only.** They used
+  to listen on every interface with no authentication, including the login agent
+  from `katra hub install`. Pass `--lan` for the old behaviour. An installed agent
+  becomes loopback-only when it next starts on this version.
 - **The hub parses each project once, not once a request.** Parsed nodes are
   cached per store and type, and reused only while every file's name, size
   and mtime is unchanged, so an edit shows on the next load as before. On 15

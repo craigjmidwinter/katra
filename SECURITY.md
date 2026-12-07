@@ -34,10 +34,10 @@ request, but "faster" isn't "fast."
 A few things are documented, intentional behavior rather than
 vulnerabilities — worth knowing before filing:
 
-- **`katra serve` binds all interfaces and has no authentication**, by
-  design. See [Known limitations](README.md#known-limitations) in the
-  README: don't run it on a network you don't trust. A report that it's
-  reachable from your LAN restates that limitation; a report that it lets a
+- **`katra serve` has no authentication**, by design. It listens on loopback
+  unless you pass `--lan`. See [Known limitations](README.md#known-limitations)
+  in the README: don't use `--lan` on a network you don't trust. A report that a
+  `--lan` server is reachable from your LAN restates that limitation; a report that it lets a
   remote client do something beyond reading/serving the log (arbitrary file
   access outside `katra/`, code execution, and the like) is a real finding.
 - **`katra serve` and `katra hub serve` have no sessions**, so they set no

@@ -18,6 +18,9 @@ one URL.
 katra hub serve            # http://localhost:4200
 ```
 
+It answers this machine only. `--lan` listens on all interfaces; there is no
+authentication.
+
 ![The hub's Projects view: a grid of in-flight tasks and draft entries pulled from 14 separate repositories, each card labelled with its own project]({{ "/assets/screenshots/hub-projects.png" | relative_url }})
 
 That is the maintainer's own hub — 14 registered projects, 25 things in
@@ -77,7 +80,8 @@ katra hub uninstall
 `contrib/launchd/com.katra.hub.plist` in the repository is the same agent, if
 you would rather install it by hand or adapt it for systemd.
 
-The agent runs `katra hub serve` with `KeepAlive`, so it restarts if it dies and
+The agent answers this machine only, unless you install it with `--lan`. It runs
+`katra hub serve` with `KeepAlive`, so it restarts if it dies and
 starts at login. It resolves `katra` by **absolute path**, which means a
 rebuild does not change what is running:
 

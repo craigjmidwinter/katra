@@ -145,11 +145,12 @@ List entries, newest first.
 
 ### `katra serve`
 
-Serve the live, auto-reloading page on the LAN.
+Serve the live, auto-reloading page. It answers this machine only.
 
 | Flag | Meaning |
 | --- | --- |
 | `--port N` | Defaults to `8080`. |
+| `--lan` | Listen on all network interfaces. There is no authentication. |
 
 ### `katra build`
 
@@ -399,8 +400,8 @@ which permits a `media/` that links outside its katra directory. For the hub and
 | --- | --- |
 | `katra hub list` | List every registered katra, pruning ones that no longer exist. |
 | `katra hub scan [root...]` | Find and register every katra under a root. |
-| `katra hub serve [--port N]` | Serve them all from one URL. Defaults to `4200`. |
-| `katra hub install [--port N] [--dry-run]` | Install a launchd agent so the hub runs at login (macOS). `--dry-run` prints the plist, its path, the log path and the `launchctl` commands, and changes nothing; it works on any OS. |
+| `katra hub serve [--port N] [--lan]` | Serve them all from one URL. Defaults to `4200`, this machine only; `--lan` listens on all interfaces, with no authentication. |
+| `katra hub install [--port N] [--lan] [--dry-run]` | Install a launchd agent so the hub runs at login (macOS). `--dry-run` prints the plist, its path, the log path and the `launchctl` commands, and changes nothing; it works on any OS. |
 | `katra hub uninstall` | Remove it. |
 
 See [The hub](hub).

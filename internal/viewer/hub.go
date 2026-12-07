@@ -132,7 +132,7 @@ const hubRefreshInterval = 10 * time.Second
 // request; any change in any store reloads open tabs (one global livereload).
 // load supplies the project set and is re-consulted periodically, so katras
 // created after the daemon started appear without a restart.
-func ServeHub(load func() ([]HubProject, error), port int) error {
+func ServeHub(load func() ([]HubProject, error), port int, lan bool) error {
 	set := &hubSet{
 		load:     load,
 		hub:      &reloadHub{clients: map[chan string]struct{}{}},
@@ -152,15 +152,15 @@ func ServeHub(load func() ([]HubProject, error), port int) error {
 		}
 	}()
 
-	addr := fmt.Sprintf(":%d", port)
+	ln, err := listen(port, lan)
+	if err != nil {
+		return err
+	}
 	fmt.Printf("\n  Katra hub — %d project(s)\n", len(projects))
 	fmt.Printf("  ───────────────────────────────\n")
-	fmt.Printf("  local:   http://localhost:%d/\n", port)
-	for _, ip := range lanAddrs() {
-		fmt.Printf("  network: http://%s:%d/\n", ip, port)
-	}
+	printAddresses(port, lan)
 	fmt.Printf("  serving every registered katra. Ctrl-C to stop.\n\n")
-	return http.ListenAndServe(addr, hubHandler(set))
+	return http.Serve(ln, hubHandler(set))
 }
 
 // hubHandler is the hub's whole HTTP surface, every route behind the security

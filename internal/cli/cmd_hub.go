@@ -125,7 +125,7 @@ func hubPlist(binary string, port int, logPath string, flags ...string) string {
 
 func hubInstallCmd() *cobra.Command {
 	var port int
-	var dryRun, externalMedia bool
+	var dryRun, externalMedia, lan bool
 	cmd := &cobra.Command{
 		Use:   "install",
 		Short: "Install a launchd agent so the hub runs at login (macOS)",
@@ -138,6 +138,9 @@ func hubInstallCmd() *cobra.Command {
 				return fmt.Errorf("hub install is only supported on macOS — `katra hub install --dry-run` previews it on any OS")
 			}
 			var flags []string
+			if lan {
+				flags = append(flags, "--lan")
+			}
 			if externalMedia {
 				flags = append(flags, "--"+externalMediaFlag)
 			}
@@ -162,12 +165,16 @@ func hubInstallCmd() *cobra.Command {
 			}
 			fmt.Printf("✓ hub agent installed → %s\n", plan.plistPath)
 			fmt.Printf("  serving on http://localhost:%d/ at login; logs at %s\n", port, plan.logPath)
+			if lan {
+				fmt.Printf("  warning: --lan, no authentication — anyone on the network can read the hub.\n")
+			}
 			return nil
 		},
 	}
 	cmd.Flags().IntVar(&port, "port", 4200, "port the agent serves on")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print what install would write and run, and change nothing")
 	cmd.Flags().BoolVar(&externalMedia, externalMediaFlag, false, "have the agent "+externalMediaUsage+", in every registered katra")
+	cmd.Flags().BoolVar(&lan, "lan", false, "have the agent "+lanUsage)
 	return cmd
 }
 
@@ -283,10 +290,10 @@ func projectID(storeDir string, used map[string]bool) string {
 
 func hubServeCmd() *cobra.Command {
 	var port int
-	var externalMedia bool
+	var externalMedia, lan bool
 	cmd := &cobra.Command{
 		Use:   "serve",
-		Short: "Serve every registered katra from one URL (LAN-reachable)",
+		Short: "Serve every registered katra from one URL (this machine only; --lan for the network)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			projects, err := hubProjects()
 			if err != nil {
@@ -302,11 +309,12 @@ func hubServeCmd() *cobra.Command {
 				allowExternalMedia(projects, externalMedia)
 				return projects, err
 			}
-			return viewer.ServeHub(load, port)
+			return viewer.ServeHub(load, port, lan)
 		},
 	}
 	cmd.Flags().IntVar(&port, "port", 4200, "port to serve on")
 	cmd.Flags().BoolVar(&externalMedia, externalMediaFlag, false, externalMediaUsage+", in every registered katra")
+	cmd.Flags().BoolVar(&lan, "lan", false, lanUsage)
 	return cmd
 }
 

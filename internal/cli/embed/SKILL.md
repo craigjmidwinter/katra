@@ -173,7 +173,7 @@ one `<line>` for the baseline. Don't reach for a library.
    If the post-commit hook is installed (`katra hook install`), this happens
    automatically after each commit — you only need to commit the stamped file.
 
-5. **Review** → `katra serve` (live LAN page, auto-reloads) or `katra build`
+5. **Review** → `katra serve` (live local page, auto-reloads) or `katra build`
    for a static site. `katra doctor` flags dangling media, parse errors, entries
    that shipped with no visual, and epics whose status has gone stale.
 
