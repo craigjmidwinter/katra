@@ -35,6 +35,9 @@ first release, everything lands under `[Unreleased]`.
 
 ### Fixed
 
+- **`katra setup` writes nothing when `settings.json` is a dangling symlink or
+  holds hooks of the wrong shape.** It used to install part of itself, or replace
+  the odd value.
 - **`katra setup` no longer overwrites a `settings.json` it cannot parse.** It
   stops, names the file and writes nothing.
 - **`katra setup` no longer replaces a dangling `settings.json` symlink** with a

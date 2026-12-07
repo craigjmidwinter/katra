@@ -77,7 +77,7 @@ func setupCmd() *cobra.Command {
 				}
 			}
 			if _, _, serr := readSettings(filepath.Join(where, ".claude", "settings.json")); serr != nil {
-				return fmt.Errorf("settings.json: %w", serr)
+				return serr
 			}
 
 			// 1. Ensure a store exists.
@@ -115,7 +115,7 @@ func setupCmd() *cobra.Command {
 			// 3. Merge Claude Code hooks into .claude/settings.json.
 			settingsPath := filepath.Join(root, ".claude", "settings.json")
 			if err := mergeKatraHooks(settingsPath, !noGate); err != nil {
-				return fmt.Errorf("settings.json: %w", err)
+				return err
 			}
 			gate := "with commit gate"
 			if noGate {
@@ -295,7 +295,7 @@ func checkUninstall(s *core.Store, skillPath, settingsPath string, inGit bool) e
 		errs = append(errs, fmt.Errorf("skill: %w", err))
 	}
 	if _, _, err := readSettings(settingsPath); err != nil {
-		errs = append(errs, fmt.Errorf("settings.json: %w", err))
+		errs = append(errs, err)
 	}
 	if inGit {
 		if err := s.CheckHook(); err != nil {
@@ -329,10 +329,15 @@ func hasGitDir(dir string) bool {
 }
 
 // readSettings parses a Claude Code settings.json. found is false, with no
-// error, when there is no file.
+// error, when there is no file. A dangling symlink, text that is not JSON and
+// hooks of a shape setup would have to replace are all errors naming the path.
 func readSettings(path string) (settings map[string]any, found bool, err error) {
 	b, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
+		// A link that leads nowhere reads as missing, but writing would fail.
+		if fi, lerr := os.Lstat(path); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return nil, true, fmt.Errorf("%s is a symlink that does not resolve — fix or remove the link", path)
+		}
 		return nil, false, nil
 	} else if err != nil {
 		return nil, false, err
@@ -341,7 +346,29 @@ func readSettings(path string) (settings map[string]any, found bool, err error) 
 		// Neither setup nor uninstall may clobber a file it cannot read.
 		return nil, true, fmt.Errorf("%s is not valid JSON, left unchanged — fix it by hand and run this again: %w", path, err)
 	}
+	if err := checkHookShape(settings); err != nil {
+		return nil, true, fmt.Errorf("%s: %w, left unchanged — fix it by hand and run this again", path, err)
+	}
 	return settings, true, nil
+}
+
+// checkHookShape refuses a "hooks" value that is not an object of arrays. A
+// null, or no value at all, holds nothing and is fine.
+func checkHookShape(settings map[string]any) error {
+	v := settings["hooks"]
+	if v == nil {
+		return nil
+	}
+	hooks, ok := v.(map[string]any)
+	if !ok {
+		return errors.New(`"hooks" is not an object`)
+	}
+	for event, list := range hooks {
+		if _, ok := list.([]any); !ok && list != nil {
+			return fmt.Errorf("hooks.%s is not a list", event)
+		}
+	}
+	return nil
 }
 
 // setupUninstall reverses setup in the repo that holds the current store. It
@@ -385,7 +412,7 @@ func setupUninstall(wd string) error {
 	// 2. katra's hooks in .claude/settings.json.
 	switch n, err := removeKatraHooks(settingsPath); {
 	case err != nil:
-		errs = append(errs, fmt.Errorf("settings.json: %w", err))
+		errs = append(errs, err)
 	case n == 0:
 		fmt.Printf("· no katra hooks in %s\n", rel(wd, settingsPath))
 	default:

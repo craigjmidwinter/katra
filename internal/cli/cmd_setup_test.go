@@ -252,3 +252,90 @@ func TestSetupRefusesInvalidSettings(t *testing.T) {
 		})
 	}
 }
+
+// setupRepo is a throwaway git repo and registry, with .claude/ ready.
+func setupRepo(t *testing.T) (repo, settingsPath string) {
+	t.Helper()
+	repo = t.TempDir()
+	if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
+		t.Skipf("git init: %v: %s", err, out)
+	}
+	t.Setenv("KATRA_REGISTRY", filepath.Join(t.TempDir(), "registry.yml"))
+	t.Setenv("KATRA_DIR", "")
+	t.Setenv("DEVLOG_DIR", "")
+	t.Chdir(repo)
+	settingsPath = filepath.Join(repo, ".claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settingsPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return repo, settingsPath
+}
+
+func runSetup() error {
+	cmd := setupCmd()
+	cmd.SetArgs([]string{})
+	return cmd.Execute()
+}
+
+func wroteNothing(t *testing.T, repo string) {
+	t.Helper()
+	for _, p := range []string{
+		filepath.Join(repo, core.DefaultDirName),
+		filepath.Join(repo, ".claude", "skills"),
+		filepath.Join(repo, ".git", "hooks", "post-commit"),
+	} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("setup wrote %s before refusing (stat err %v)", p, err)
+		}
+	}
+}
+
+// TestSetupRefusesDanglingSettingsLink is H1.
+func TestSetupRefusesDanglingSettingsLink(t *testing.T) {
+	repo, settingsPath := setupRepo(t)
+	if err := os.Symlink(filepath.Join(repo, "gone.json"), settingsPath); err != nil {
+		t.Skipf("symlink: %v", err)
+	}
+	if err := runSetup(); err == nil {
+		t.Error("want an error")
+	}
+	wroteNothing(t, repo)
+}
+
+// TestSetupAcceptsNullSettings is G1: a literal null once panicked.
+func TestSetupAcceptsNullSettings(t *testing.T) {
+	_, settingsPath := setupRepo(t)
+	if err := os.WriteFile(settingsPath, []byte("null"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runSetup(); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(settingsPath); !strings.Contains(string(b), hookStop) {
+		t.Errorf("hooks not written:\n%s", b)
+	}
+}
+
+// TestSetupRefusesWrongHookShapes is G2 and G3: valid JSON that setup would
+// have to replace is refused like invalid JSON, naming the file once.
+func TestSetupRefusesWrongHookShapes(t *testing.T) {
+	for _, src := range []string{`{"hooks": []}`, `{"hooks": "x"}`, `{"hooks": {"Stop": {}}}`, `{"hooks": {"Mine": 1}}`} {
+		t.Run(src, func(t *testing.T) {
+			repo, settingsPath := setupRepo(t)
+			if err := os.WriteFile(settingsPath, []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			err := runSetup()
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if n := strings.Count(err.Error(), "settings.json"); n != 1 {
+				t.Errorf("the error names settings.json %d times: %v", n, err)
+			}
+			if b, _ := os.ReadFile(settingsPath); string(b) != src {
+				t.Errorf("settings.json changed: %s", b)
+			}
+			wroteNothing(t, repo)
+		})
+	}
+}
