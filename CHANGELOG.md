@@ -11,6 +11,8 @@ first release, everything lands under `[Unreleased]`.
 
 ### Security
 
+- **Server errors no longer send their detail to the client.** The message could
+  carry paths on the host. It is printed by the server instead.
 - **`media/` must resolve inside the katra directory.** git carries symlinks, so
   a cloned katra whose `media/` pointed elsewhere served and published whatever
   was there. Such a directory is now refused. Set `allowExternalMedia: true` in

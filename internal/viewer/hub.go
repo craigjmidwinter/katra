@@ -189,7 +189,7 @@ func hubHandler(set *hubSet) http.Handler {
 			// rather than reporting "Katra" for every one of them.
 			b, err := Shell(store)
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				serverError(w, err)
 				return
 			}
 			page := strings.Replace(string(b), "</body>", reloadClient+"\n</body>", 1)
@@ -199,7 +199,7 @@ func hubHandler(set *hubSet) http.Handler {
 		case sub == "data.json":
 			b, err := BuildData(store)
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				serverError(w, err)
 				return
 			}
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -230,7 +230,7 @@ func hubHandler(set *hubSet) http.Handler {
 		projects, _ := set.snapshot()
 		b, err := hubAPIJSON(projects)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			serverError(w, err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
