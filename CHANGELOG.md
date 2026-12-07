@@ -164,6 +164,9 @@ first release, everything lands under `[Unreleased]`.
 
 ### Changed
 
+- **`katra build` empties the output's `media/` before copying.** Files from an
+  earlier build, including media refused since, used to stay published. It stops,
+  deleting nothing, if `media/` is in a directory that is not an earlier build.
 - **`katra serve` and `katra hub serve` now listen on loopback only.** They used
   to listen on every interface with no authentication, including the login agent
   from `katra hub install`. Pass `--lan` for the old behaviour. An installed agent

@@ -877,6 +877,9 @@ func BuildHub(projects []HubProject, outDir string) error {
 			return err
 		}
 	}
+	if err := clearDroppedProjects(projects, outDir); err != nil {
+		return err
+	}
 	for _, p := range projects {
 		dir := filepath.Join(outDir, "p", p.ID)
 		if err := Build(p.Store, dir); err != nil {
@@ -908,4 +911,29 @@ func orDash(s string) string {
 // e.g. an accent color dropped into a style="" attribute.
 func attr(s string) string {
 	return strings.NewReplacer(`&`, "&amp;", `"`, "&quot;", `<`, "&lt;", `>`, "&gt;").Replace(s)
+}
+
+// clearDroppedProjects removes the media of a project an earlier aggregate build
+// published and this one does not, since no Build will visit its directory.
+func clearDroppedProjects(projects []HubProject, outDir string) error {
+	current := map[string]bool{}
+	for _, p := range projects {
+		current[p.ID] = true
+	}
+	ents, err := os.ReadDir(filepath.Join(outDir, "p"))
+	if os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	for _, de := range ents {
+		dir := filepath.Join(outDir, "p", de.Name())
+		if !de.IsDir() || current[de.Name()] || !isBuildOutput(dir) {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(dir, "media")); err != nil {
+			return err
+		}
+	}
+	return nil
 }

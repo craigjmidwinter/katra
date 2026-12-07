@@ -230,6 +230,10 @@ func Build(s *core.Store, outDir string) error {
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return err
 	}
+	// Before anything is written, while outDir still shows what was there.
+	if err := clearOldMedia(s, outDir); err != nil {
+		return err
+	}
 	shell, err := Shell(s)
 	if err != nil {
 		return err
@@ -264,6 +268,67 @@ func Build(s *core.Store, outDir string) error {
 		return err
 	}
 	return copyTree(media, filepath.Join(outDir, "media"))
+}
+
+// clearOldMedia removes the media/ an earlier build left in outDir, so that a
+// file since deleted, or refused, is not published again. It deletes only from a
+// directory that is recognisably a katra build, and never the store's own files:
+// a mistyped --out must not cost anyone their media.
+func clearOldMedia(s *core.Store, outDir string) error {
+	old := filepath.Join(outDir, "media")
+	fi, err := os.Lstat(old)
+	if os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	link := fi.Mode()&os.ModeSymlink != 0
+	if !link && fi.IsDir() {
+		if ents, err := os.ReadDir(old); err != nil || len(ents) == 0 {
+			return err
+		}
+	}
+	if !isBuildOutput(outDir) {
+		return fmt.Errorf("%s exists and %s is not an earlier katra build — move it away or choose another --out", old, outDir)
+	}
+	if !link && holdsSource(s, old) {
+		return fmt.Errorf("%s overlaps the katra's own files — choose another --out", old)
+	}
+	return os.RemoveAll(old) // a link is removed, not what it leads to
+}
+
+// holdsSource reports whether removing dir would remove any of the katra or its
+// media, wherever that is kept.
+func holdsSource(s *core.Store, dir string) bool {
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return true
+	}
+	for _, src := range []string{s.Dir, s.MediaDir()} {
+		if real, err := filepath.EvalSymlinks(src); err == nil && core.IsOrHolds(dir, real) {
+			return true
+		}
+	}
+	return core.IsOrHolds(s.Dir, resolved) || core.IsOrHolds(s.MediaDir(), resolved)
+}
+
+// isBuildOutput reports whether dir holds what Build writes: the page, and a
+// data.json of its shape.
+func isBuildOutput(dir string) bool {
+	if _, err := os.Stat(filepath.Join(dir, "index.html")); err != nil {
+		return false
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "data.json"))
+	if err != nil {
+		return false
+	}
+	var data map[string]json.RawMessage
+	if json.Unmarshal(b, &data) != nil {
+		return false
+	}
+	_, site := data["site"]
+	_, entries := data["entries"]
+	return site && entries
 }
 
 func copyTree(src, dst string) error {

@@ -389,6 +389,14 @@ These exist for the [hooks](agents) to call. You can run them by hand, and
 | `katra agent-hook <event>` | The Claude Code hook adapter. Not for humans. |
 | `katra guard` | Legacy PreToolUse guard, superseded by `agent-hook pre-commit`. |
 
+## Rebuilding
+
+`build` empties the output's `media/` before copying, so a file you have since
+removed is not published again; anything you added there by hand goes too. With
+`--all`, the media of a project no longer registered is removed as well. If the
+output has a `media/` but is not an earlier katra build, `build` stops and
+changes nothing.
+
 ## Media kept elsewhere
 
 `serve`, `build`, `hub serve` and `hub install` take `--allow-external-media`,
