@@ -26,6 +26,8 @@ first release, everything lands under `[Unreleased]`.
 
 ### Fixed
 
+- **`katra setup` no longer overwrites a `settings.json` it cannot parse.** It
+  stops, names the file and writes nothing.
 - **`katra setup` and `setup --uninstall` leave your own hooks alone.** Only the
   exact commands setup writes count as katra's, not any command that mentions
   katra. `settings.json` is replaced by a rename, not rewritten in place.

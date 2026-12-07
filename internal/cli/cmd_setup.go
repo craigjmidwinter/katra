@@ -62,8 +62,25 @@ func setupCmd() *cobra.Command {
 				return setupUninstall(wd)
 			}
 
-			// 1. Ensure a store exists.
 			s, err := resolveStore()
+
+			// A settings.json that does not parse stops setup before it writes
+			// anything, a new store included.
+			where := gitToplevel(wd)
+			if where == "" {
+				where = wd
+			}
+			if err == nil {
+				where = filepath.Dir(s.Dir)
+				if r, rerr := s.RepoRoot(); rerr == nil {
+					where = r
+				}
+			}
+			if _, _, serr := readSettings(filepath.Join(where, ".claude", "settings.json")); serr != nil {
+				return fmt.Errorf("settings.json: %w", serr)
+			}
+
+			// 1. Ensure a store exists.
 			if err != nil {
 				base := wd
 				if root := gitToplevel(wd); root != "" {
@@ -131,9 +148,12 @@ func setupCmd() *cobra.Command {
 // settings.json, preserving any other settings and replacing only katra's own
 // prior entries (identified by their exact commands).
 func mergeKatraHooks(path string, gate bool) error {
-	settings := map[string]any{}
-	if b, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(b, &settings)
+	settings, _, err := readSettings(path)
+	if err != nil {
+		return err
+	}
+	if settings == nil { // no file, or a literal null
+		settings = map[string]any{}
 	}
 	hooks, _ := settings["hooks"].(map[string]any)
 	if hooks == nil {
@@ -312,9 +332,8 @@ func readSettings(path string) (settings map[string]any, found bool, err error) 
 		return nil, false, err
 	}
 	if err := json.Unmarshal(b, &settings); err != nil {
-		// Unlike setup, which overwrites from scratch, uninstall must not
-		// clobber a file it cannot read.
-		return nil, true, fmt.Errorf("not valid JSON, left unchanged — fix it or remove the katra entries by hand: %w", err)
+		// Neither setup nor uninstall may clobber a file it cannot read.
+		return nil, true, fmt.Errorf("%s is not valid JSON, left unchanged — fix it by hand and run this again: %w", path, err)
 	}
 	return settings, true, nil
 }

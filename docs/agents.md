@@ -50,7 +50,8 @@ katra setup --no-gate  # nudges only
 Idempotent, and safe to re-run — which you should do after upgrading katra,
 because it is how a project picks up new hook wiring. It installs the skill into
 `.claude/skills/katra/`, merges the hooks into `.claude/settings.json` (leaving
-any hooks it does not own alone), installs the git auto-stamp hook, and
+any hooks it does not own alone; a `settings.json` that does not parse stops
+setup before it writes anything), installs the git auto-stamp hook, and
 registers the project with the [hub](hub).
 
 ## The hooks
