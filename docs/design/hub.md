@@ -102,3 +102,8 @@ watch/serve* · *project index view* · *cross-project board & roadmap* · *stat
   by default.
 - **Performance** at ~40 repos: eager-render all on start vs lazy-render per
   project on first view.
+
+## Later change: loopback by default
+
+`serve`, `hub serve` and the login agent now listen on loopback. Listening on the
+network, as resolved above, is opt-in with `--lan`.

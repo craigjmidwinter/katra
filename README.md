@@ -33,7 +33,7 @@ katra init --install-hook        # store + portable Git auto-stamp
 katra new "Reworked the swing"   # start a draft (a markdown file)
 katra capture shot.png           # drop a screenshot into it
 katra compare before.png after.png
-katra serve                      # live page on the LAN, reloads as you write
+katra serve                      # live page on localhost, reloads as you write
 git commit -m "…"                # the draft is stamped with this commit
 ```
 
@@ -458,11 +458,12 @@ About five minutes, from inside a git repository.
 
    ```
      local:   http://localhost:8080/
-     network: http://192.168.1.23:8080/   (one line per LAN interface)
      watching katra — open tabs reload on change. Ctrl-C to stop.
    ```
 
-   Leave that running; open tabs reload as you write.
+   Leave that running; open tabs reload as you write. It answers this machine
+   only. `katra serve --lan` also listens on the network, with no
+   authentication.
 
 4. **Commit as usual.**
 
@@ -601,7 +602,7 @@ ignored, an unknown fence degrades to a code block, and an absent `type` means
 | `katra compare <before> <after>` | Add a before/after slider |
 | `katra stamp [--hash H…] [--closes task]` | Stamp the draft with commit + diffstat |
 | `katra list [--drafts] [--json]` | List entries |
-| `katra serve [--port N]` | Live, auto-reloading page on the LAN |
+| `katra serve [--port N] [--lan]` | Live, auto-reloading page; `--lan` shares it on the network |
 | `katra build [--out dir] [--all]` | Build a static site |
 | `katra hook install \| uninstall` | Manage the auto-stamp git hook |
 | `katra doctor` | Find dangling media, parse errors, entries with no visual, stale epics |
@@ -709,8 +710,10 @@ Command names and flags may still move.
 - **The hub's launchd agent is macOS-only** as a first-class install.
   [`contrib/systemd/`](contrib/systemd/) covers Linux, but there is no
   `katra hub install` for it.
-- **`katra serve` and `katra hub serve` bind all interfaces**, so a headset or a phone on the LAN can
-  reach it. There is no auth. Do not run it on a network you do not trust.
+- **There is no auth.** `katra serve` and `katra hub serve` answer this machine
+  only. With `--lan` they listen on all interfaces, so a headset or a phone can
+  reach them, and so can anyone else there. Do not use it on a network you do
+  not trust.
 - **A slug change breaks inbound `[[wikilinks]]`.** The file path is the
   identity; `katra doctor` reports the resulting missing links, but nothing
   rewrites them for you.

@@ -76,18 +76,20 @@ func listCmd() *cobra.Command {
 
 func serveCmd() *cobra.Command {
 	var port int
+	var lan bool
 	cmd := &cobra.Command{
 		Use:   "serve",
-		Short: "Serve the live, auto-reloading dev log on the LAN",
+		Short: "Serve the live, auto-reloading dev log (this machine only; --lan for the network)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, err := resolveStore()
 			if err != nil {
 				return err
 			}
-			return viewer.Serve(s, port)
+			return viewer.Serve(s, port, lan)
 		},
 	}
 	cmd.Flags().IntVar(&port, "port", 8080, "port to serve on")
+	cmd.Flags().BoolVar(&lan, "lan", false, lanUsage)
 	return cmd
 }
 
@@ -127,6 +129,8 @@ func buildCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&all, "all", false, "build one aggregate site of every registered katra")
 	return cmd
 }
+
+const lanUsage = "listen on all network interfaces, with no authentication (default: this machine only)"
 
 func truncate(s string, n int) string {
 	r := []rune(s)
