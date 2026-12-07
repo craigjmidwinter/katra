@@ -99,7 +99,7 @@ func serveHandler(s *core.Store, hub *reloadHub) http.Handler {
 	mux.HandleFunc("/data.json", func(w http.ResponseWriter, r *http.Request) {
 		b, err := BuildData(s)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			serverError(w, err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -143,6 +143,15 @@ func serveHandler(s *core.Store, hub *reloadHub) http.Handler {
 	})
 
 	return securityHeaders(mux)
+}
+
+// internalError is all a client is told when something fails on this side. The
+// detail can carry paths in the store, so it goes to stderr.
+const internalError = "internal error — see the server's output"
+
+func serverError(w http.ResponseWriter, err error) {
+	fmt.Fprintf(os.Stderr, "katra: %v\n", err)
+	http.Error(w, internalError, http.StatusInternalServerError)
 }
 
 func contentType(name string) string {
