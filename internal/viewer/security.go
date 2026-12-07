@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/craigjmidwinter/katra/internal/core"
 )
 
 // The viewer's security policy, written once. The reasoning, and what each
@@ -103,9 +105,54 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
+// mediaRefused is the one thing said about a media/ that may not be used. It
+// names the directory relative to the katra and nothing about where it leads.
+const mediaRefused = "media/ resolves outside the katra directory, so it is not used (see allowExternalMedia in config.yml)"
+
+var errMediaRoot = errors.New(mediaRefused)
+
+// mediaRoot returns the resolved media directory, or errMediaRoot when it may
+// not be used. It must be a directory below the resolved katra directory, and
+// not the private .state/. With allowExternalMedia it may be elsewhere, but
+// never a directory that contains the katra, such as the repository or /.
+func mediaRoot(s *core.Store) (string, error) {
+	store, err := filepath.EvalSymlinks(s.Dir)
+	if err != nil {
+		return "", err
+	}
+	media, err := filepath.EvalSymlinks(s.MediaDir())
+	if err != nil {
+		return "", err
+	}
+	if media != store && within(store, media) {
+		if within(filepath.Join(store, ".state"), media) {
+			return "", errMediaRoot
+		}
+		return media, nil
+	}
+	if !s.Config.AllowExternalMedia || within(media, store) {
+		return "", errMediaRoot
+	}
+	return media, nil
+}
+
+// within reports whether p is root or below it. Both must be clean paths.
+func within(root, p string) bool {
+	rel, err := filepath.Rel(root, p)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
 // serveMedia serves one file from a store's media directory. Both servers come
 // through here, so no route can miss the sandbox.
-func serveMedia(w http.ResponseWriter, r *http.Request, mediaDir, rel string) {
+func serveMedia(w http.ResponseWriter, r *http.Request, s *core.Store, rel string) {
+	mediaDir, err := mediaRoot(s)
+	if errors.Is(err, errMediaRoot) {
+		http.Error(w, "forbidden: "+mediaRefused, http.StatusForbidden)
+		return
+	} else if err != nil {
+		http.NotFound(w, r)
+		return
+	}
 	p := filepath.Join(mediaDir, filepath.Clean("/"+rel))
 	if !strings.HasPrefix(p, mediaDir) {
 		http.Error(w, "forbidden", http.StatusForbidden)
@@ -153,8 +200,7 @@ func resolveInside(root, p string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	rel, err := filepath.Rel(root, resolved)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	if !within(root, resolved) {
 		return "", errOutsideMedia
 	}
 	return resolved, nil

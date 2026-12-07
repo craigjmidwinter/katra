@@ -82,7 +82,7 @@ func serveHandler(s *core.Store, hub *reloadHub) http.Handler {
 	})
 
 	mux.HandleFunc("/media/", func(w http.ResponseWriter, r *http.Request) {
-		serveMedia(w, r, s.MediaDir(), strings.TrimPrefix(r.URL.Path, "/media/"))
+		serveMedia(w, r, s, strings.TrimPrefix(r.URL.Path, "/media/"))
 	})
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

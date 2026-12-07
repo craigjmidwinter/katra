@@ -253,7 +253,17 @@ func Build(s *core.Store, outDir string) error {
 	if err := os.WriteFile(filepath.Join(outDir, "data.json"), data, 0o644); err != nil {
 		return err
 	}
-	return copyTree(s.MediaDir(), filepath.Join(outDir, "media"))
+	media, err := mediaRoot(s)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil // no media at all
+	case errors.Is(err, errMediaRoot):
+		fmt.Fprintf(os.Stderr, "katra: no media published: %s\n", mediaRefused)
+		return nil
+	case err != nil:
+		return err
+	}
+	return copyTree(media, filepath.Join(outDir, "media"))
 }
 
 func copyTree(src, dst string) error {

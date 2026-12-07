@@ -11,6 +11,10 @@ first release, everything lands under `[Unreleased]`.
 
 ### Security
 
+- **`media/` must resolve inside the katra directory.** git carries symlinks, so
+  a cloned katra whose `media/` pointed elsewhere served and published whatever
+  was there. Such a directory is now refused. Set `allowExternalMedia: true` in
+  `config.yml` to keep media elsewhere on purpose.
 - **Embeds run in an opaque origin.** The sandbox is now `allow-scripts
   allow-pointer-lock`, because `allow-same-origin` let an embed remove it. Under
   `serve` and `hub serve`, every `media/` response is sandboxed by header as
@@ -30,7 +34,8 @@ first release, everything lands under `[Unreleased]`.
   stops, names the file and writes nothing.
 - **`katra setup` no longer replaces a dangling `settings.json` symlink** with a
   regular file. It reports the link and leaves it.
-- **A symlink can no longer take a file from outside `media/` into view.**
+- **A symlink inside `media/` can no longer take a file from outside it into
+  view.**
   `serve` and `hub serve` refuse a media path that resolves outside the media
   directory, and `build` does not copy such a link's target.
 - **`katra setup` and `setup --uninstall` leave your own hooks alone.** Only the

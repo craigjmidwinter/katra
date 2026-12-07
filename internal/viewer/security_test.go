@@ -331,17 +331,76 @@ func TestMediaRefusesSymlinksOutOfMedia(t *testing.T) {
 	checkLinkedMedia(t, s, linkedMedia(t, s))
 }
 
-// TestMediaRootMayItselfBeALink: the root is resolved before comparing, so a
-// linked media directory serves its own files and still refuses what leaves it.
-func TestMediaRootMayItselfBeALink(t *testing.T) {
-	s := secStore(t)
-	elsewhere := t.TempDir()
+// linkMediaTo replaces the store's media directory with a link to target.
+func linkMediaTo(t *testing.T, s *core.Store, target string) {
+	t.Helper()
 	if err := os.RemoveAll(s.MediaDir()); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(elsewhere, s.MediaDir()); err != nil {
+	if err := os.Symlink(target, s.MediaDir()); err != nil {
 		t.Skipf("symlink: %v", err)
 	}
+}
+
+// outsideDir is a directory beside the katra holding one secret.
+func outsideDir(t *testing.T, s *core.Store) string {
+	t.Helper()
+	dir := filepath.Join(filepath.Dir(s.Dir), "outside")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "secret.txt"), []byte("TOP-SECRET"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// checkMediaRootRefused: both servers answer 403 without the secret or any
+// path, and a build publishes no media.
+func checkMediaRootRefused(t *testing.T, s *core.Store, name string) {
+	t.Helper()
+	bothServers(t, s, func(t *testing.T, h http.Handler, prefix string) {
+		w := get(h, prefix+"media/"+name, nil)
+		body := w.Body.String()
+		if w.Code != http.StatusForbidden || strings.Contains(body, "TOP-SECRET") {
+			t.Errorf("%s: got %d %q, want 403", name, w.Code, body)
+		}
+		if strings.Contains(body, filepath.Dir(s.Dir)) {
+			t.Errorf("the refusal names a path: %q", body)
+		}
+	})
+	out := t.TempDir()
+	if err := Build(s, out); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(out, "media")); !os.IsNotExist(err) {
+		t.Errorf("build published media from a refused root (stat err %v)", err)
+	}
+}
+
+// TestMediaRootOutsideTheStoreIsRefused is S1 (Bosun's T1): a katra whose
+// media/ links out of itself serves and publishes nothing from there.
+func TestMediaRootOutsideTheStoreIsRefused(t *testing.T) {
+	for name, target := range map[string]func(s *core.Store, outside string) string{
+		"relative": func(*core.Store, string) string { return "../outside" },
+		"absolute": func(_ *core.Store, outside string) string { return outside },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := secStore(t)
+			linkMediaTo(t, s, target(s, outsideDir(t, s)))
+			checkMediaRootRefused(t, s, "secret.txt")
+		})
+	}
+}
+
+// TestMediaRootInsideTheStoreMayBeALink: a link is fine while it stays inside,
+// and still refuses what leaves it.
+func TestMediaRootInsideTheStoreMayBeALink(t *testing.T) {
+	s := secStore(t)
+	if err := os.MkdirAll(filepath.Join(s.Dir, "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linkMediaTo(t, s, "assets")
 	checkLinkedMedia(t, s, linkedMedia(t, s))
 
 	out := t.TempDir()
@@ -351,6 +410,29 @@ func TestMediaRootMayItselfBeALink(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(out, "media", "real.txt")); err != nil || string(b) != "inside" {
 		t.Errorf("build with a linked media root: %q, %v", b, err)
 	}
+}
+
+// TestExternalMediaNeedsTheOptIn: allowExternalMedia lets media live elsewhere,
+// but never in a directory that contains the katra.
+func TestExternalMediaNeedsTheOptIn(t *testing.T) {
+	s := secStore(t)
+	linkMediaTo(t, s, outsideDir(t, s))
+	s.Config.AllowExternalMedia = true
+	bothServers(t, s, func(t *testing.T, h http.Handler, prefix string) {
+		if w := get(h, prefix+"media/secret.txt", nil); w.Code != http.StatusOK || w.Body.String() != "TOP-SECRET" {
+			t.Errorf("opted in: got %d %q", w.Code, w.Body.String())
+		}
+	})
+	out := t.TempDir()
+	if err := Build(s, out); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(out, "media", "secret.txt")); err != nil || string(b) != "TOP-SECRET" {
+		t.Errorf("opted-in build: %q, %v", b, err)
+	}
+
+	linkMediaTo(t, s, "..")
+	checkMediaRootRefused(t, s, "outside/secret.txt")
 }
 
 // TestStaticBuildPublishesNoLinkTargetOutsideMedia: a build is what gets

@@ -211,7 +211,7 @@ func hubHandler(set *hubSet) http.Handler {
 			w.Header().Set("Cache-Control", "no-cache")
 			_, _ = w.Write(projectsJSON(projects, true))
 		case strings.HasPrefix(sub, "media/"):
-			serveMedia(w, r, store.MediaDir(), strings.TrimPrefix(sub, "media/"))
+			serveMedia(w, r, store, strings.TrimPrefix(sub, "media/"))
 		default: // app.js, styles.css
 			b, err := Asset(sub)
 			if err != nil {
