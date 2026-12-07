@@ -5,6 +5,11 @@ time: "23:38:35"
 tags:
     - core
     - fix
+hash: 36a4c83
+stat:
+    f: 6
+    a: 65
+    d: 5
 summary: migrate interim-tags skips nodes with unreadable frontmatter (N1)
 ---
 
