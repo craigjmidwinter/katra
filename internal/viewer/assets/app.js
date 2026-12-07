@@ -106,8 +106,13 @@
       if (VIEWS[seg[0]]) return { view: seg[0] };
       return { view: "overview" };
     }
-    // bare "#slug" — a wikilink / backlink target
+    // bare "#slug" — a wikilink / backlink target. The hub percent-encodes the
+    // slug it links to, so try the decoded form too; a malformed escape just
+    // falls through to the raw lookup.
     if (state.bySlug[h]) return { view: "node", slug: h };
+    var dec = h;
+    try { dec = decodeURIComponent(h); } catch (e) { /* keep the raw hash */ }
+    if (state.bySlug[dec]) return { view: "node", slug: dec };
     return { view: "overview" };
   }
 

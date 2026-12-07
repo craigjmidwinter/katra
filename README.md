@@ -377,29 +377,32 @@ channel.
 
 ### Uninstalling
 
-`katra setup` creates five things; each has its own removal.
+From inside the repo, one command reverses `katra setup`:
 
-1. **The git post-commit hook.** `katra hook uninstall`.
-2. **The hub launchd agent**, if you ran `katra hub install`. `katra hub
-   uninstall` reverses it — `launchctl unload` plus deleting the plist.
-3. **The Claude Code skill.** `rm -rf .claude/skills/katra/` (it holds one
-   file, `SKILL.md`).
-4. **The hooks block in `.claude/settings.json`.** Remove the `katra
-   agent-hook` entries under the `SessionStart`, `UserPromptSubmit`,
-   `PostToolUse`, `Stop`, `PreCompact`, `SessionEnd` keys, and `PreToolUse` too
-   if you installed the commit gate — then drop any of those keys left empty.
-   `katra setup` only ever added entries under those keys; anything else there
-   is yours.
-5. **The registry entry**, in `~/.config/katra/registry.yml`. There is no
-   explicit deregister command, and none of the above removes it — it lives as
-   long as `katra/config.yml` does, which is usually what you want, since
-   uninstalling the automation is not the same as abandoning the log. If you
-   do delete `katra/`, the entry self-prunes the next time `katra hub list` or
-   `katra hub serve` reads the registry — including a hub daemon already
-   running.
+```bash
+katra setup --uninstall
+```
 
-Nothing above touches `katra/` itself — the `katra/` directory is your data,
-and it stays.
+It removes the four things setup put in that repo, and reports each one,
+including any it found already gone, so running it twice is harmless:
+
+1. **The Claude Code skill**, `.claude/skills/katra/SKILL.md`, and its
+   directory if nothing else is in it.
+2. **katra's hooks in `.claude/settings.json`**: every hook group whose command
+   mentions `katra`, under any event. Keys left empty are dropped. Your other
+   hooks and settings stay, and the file is deleted only if nothing else is
+   left in it. A file that is not valid JSON is left alone, with an error.
+3. **The git post-commit auto-stamp block**, exactly as `katra hook uninstall`
+   removes it. The rest of a shared hook stays.
+4. **The hub registry entry** in `~/.config/katra/registry.yml`, so the hub
+   stops listing this log. `katra hub scan` puts it back.
+
+Two things are deliberately outside it:
+
+- **The hub launchd agent** is machine-wide, not per repo. If you ran `katra
+  hub install`, `katra hub uninstall` removes it: `launchctl unload` plus
+  deleting the plist.
+- **`katra/` itself.** It is your log, and nothing above touches it.
 
 ## Quickstart
 

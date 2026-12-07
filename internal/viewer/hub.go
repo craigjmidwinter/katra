@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -39,9 +40,9 @@ func projectsJSON(projects []HubProject, web bool) []byte {
 		if title == "" {
 			title = p.ID
 		}
-		href := "/p/" + p.ID + "/"
+		href := "/p/" + url.PathEscape(p.ID) + "/"
 		if !web {
-			href = "../" + p.ID + "/index.html"
+			href = "../" + url.PathEscape(p.ID) + "/index.html"
 		}
 		out.Projects = append(out.Projects, projEntry{
 			ID: p.ID, Title: title, Accent: projAccent(p), Href: href,
@@ -179,7 +180,7 @@ func hubHandler(set *hubSet) http.Handler {
 			return
 		}
 		if !hasSlash {
-			http.Redirect(w, r, "/p/"+id+"/", http.StatusFound)
+			http.Redirect(w, r, "/p/"+url.PathEscape(id)+"/", http.StatusFound)
 			return
 		}
 		switch {
@@ -299,7 +300,9 @@ func sseHandler(hub *reloadHub) http.HandlerFunc {
 }
 
 // navHref returns the link for a nav key, absolute when served (web) or a
-// relative .html file for a static build.
+// relative .html file for a static build. Every result is a constant from the
+// switch below, never the key itself, so an unknown key cannot reach the
+// href; that is why it needs no escaping, and why new keys must stay that way.
 func navHref(key string, web bool) string {
 	if web {
 		switch key {
@@ -327,15 +330,28 @@ func navHref(key string, web bool) string {
 
 // projHref links into a project's viewer: absolute /p/<id>/ when served, or a
 // relative p/<id>/index.html for a static build. anchor may be "".
+//
+// It returns a URL, not markup: id and anchor are percent-encoded so neither
+// can end the path segment or the fragment early. Ids and slugs pass
+// core.Slugify today, which makes the encoding a no-op, but the hub reads them
+// from other repos' trees, so the link builder does not lean on that. HTML
+// callers use projLink, which also escapes the URL for an attribute; the JSON
+// API uses projHref directly, where HTML escaping would corrupt the URL.
 func projHref(id, anchor string, web bool) string {
+	id = url.PathEscape(id)
 	base := "p/" + id + "/index.html"
 	if web {
 		base = "/p/" + id + "/"
 	}
 	if anchor != "" {
-		return base + "#" + anchor
+		return base + "#" + url.PathEscape(anchor)
 	}
 	return base
+}
+
+// projLink is projHref escaped for a double-quoted HTML attribute.
+func projLink(id, anchor string, web bool) string {
+	return attr(projHref(id, anchor, web))
 }
 
 // hubCSS is the Field Notebook × Workbench styling shared by every hub page.
@@ -426,8 +442,8 @@ a.card:hover{border-color:var(--line-3)}
 func hubShell(active, inner string, web bool, projects []HubProject) string {
 	var inFlight int
 	for _, p := range projects {
-		entries, _ := p.Store.ListNodes("entry")
-		tasks, _ := p.Store.ListNodes("task")
+		entries, _ := hubNodes.list(p.Store, "entry")
+		tasks, _ := hubNodes.list(p.Store, "task")
 		for _, e := range entries {
 			if e.IsDraft() {
 				inFlight++
@@ -556,10 +572,10 @@ func hubIndexHTML(projects []HubProject, web bool) string {
 	}
 	var ps []proj
 	for _, p := range projects {
-		entries, _ := p.Store.ListNodes("entry")
-		tasks, _ := p.Store.ListNodes("task")
-		epics, _ := p.Store.ListNodes("epic")
-		decisions, _ := p.Store.ListNodes("decision")
+		entries, _ := hubNodes.list(p.Store, "entry")
+		tasks, _ := hubNodes.list(p.Store, "task")
+		epics, _ := hubNodes.list(p.Store, "epic")
+		decisions, _ := hubNodes.list(p.Store, "decision")
 		var drafts, doing int
 		for _, e := range entries {
 			if e.IsDraft() {
@@ -588,7 +604,7 @@ func hubIndexHTML(projects []HubProject, web bool) string {
 			}
 			fmt.Fprintf(&flight, `<a class="flight-card" href="%s" style="border-left-color:%s">`+
 				`<div class="pid" style="color:%s">%s</div><div class="ft">%s</div><div class="fm">task · doing</div></a>`,
-				projHref(x.p.ID, t.Slug, web), attr(accent), attr(accent),
+				projLink(x.p.ID, t.Slug, web), attr(accent), attr(accent),
 				html.EscapeString(x.p.ID), html.EscapeString(t.FM.Title))
 			nFlight++
 		}
@@ -598,7 +614,7 @@ func hubIndexHTML(projects []HubProject, web bool) string {
 			}
 			fmt.Fprintf(&flight, `<a class="flight-card draft" href="%s">`+
 				`<div class="pid" style="color:%s">%s</div><div class="ft">%s</div><div class="fm draft">✎ draft entry</div></a>`,
-				projHref(x.p.ID, e.Slug, web), attr(accent),
+				projLink(x.p.ID, e.Slug, web), attr(accent),
 				html.EscapeString(x.p.ID), html.EscapeString(e.FM.Title))
 			nFlight++
 		}
@@ -621,7 +637,7 @@ func hubIndexHTML(projects []HubProject, web bool) string {
 			title = x.p.ID
 		}
 		fmt.Fprintf(&b, `<a class="proj-card" href="%s"><div class="bar" style="background:%s"></div><div class="pad">`,
-			projHref(x.p.ID, "", web), attr(accent))
+			projLink(x.p.ID, "", web), attr(accent))
 		fmt.Fprintf(&b, `<div class="row"><h3>%s</h3><span class="ago">%s</span></div>`,
 			html.EscapeString(title), html.EscapeString(agoLabel(x.latest)))
 		if d := strings.TrimSpace(x.p.Store.Config.Description); d != "" {
@@ -649,7 +665,7 @@ func hubIndexHTML(projects []HubProject, web bool) string {
 				fmt.Fprintf(&b, `<a class="road-row" href="%s"><span class="hz %s">%s</span>`+
 					`<span class="dot" style="background:%s"></span><span class="rt">%s</span>`+
 					`<span class="rp">%s</span></a>`,
-					projHref(x.p.ID, e.Slug, web), h.key, h.label, attr(projAccent(x.p)),
+					projLink(x.p.ID, e.Slug, web), h.key, h.label, attr(projAccent(x.p)),
 					html.EscapeString(e.FM.Title), html.EscapeString(x.p.ID))
 				roadRows++
 			}
@@ -688,7 +704,7 @@ func hubIndexHTML(projects []HubProject, web bool) string {
 		}
 		fmt.Fprintf(&b, `<a class="dec-card%s" href="%s"><div class="dt">%s</div>`+
 			`<div class="dm">%s · %s</div></a>`,
-			muted, projHref(d.pid, d.slug, web), html.EscapeString(d.title),
+			muted, projLink(d.pid, d.slug, web), html.EscapeString(d.title),
 			html.EscapeString(d.pid), html.EscapeString(status))
 	}
 	b.WriteString(`</div></div>`)
@@ -725,7 +741,6 @@ func plural(n int) string {
 	return "s"
 }
 
-// hubTaskCard renders one task as a card linking into its project's viewer.
 // hubBlockedCard is a task card that also says what the task waits on: its
 // blockers, or its owner when it is waiting_on_owner.
 func hubBlockedCard(pid string, t core.Entry, web bool) string {
@@ -734,16 +749,17 @@ func hubBlockedCard(pid string, t core.Entry, web bool) string {
 		why = "waiting on " + t.FM.Owner
 	}
 	return fmt.Sprintf(`<a class="card" href="%s"><div class="t">%s</div><div class="why">%s</div><div class="proj">%s</div></a>`,
-		projHref(pid, t.Slug, web), html.EscapeString(t.FM.Title), html.EscapeString(why), html.EscapeString(pid))
+		projLink(pid, t.Slug, web), html.EscapeString(t.FM.Title), html.EscapeString(why), html.EscapeString(pid))
 }
 
+// hubTaskCard renders one task as a card linking into its project's viewer.
 func hubTaskCard(pid, title, effort, slug string, web bool) string {
 	eff := ""
 	if effort != "" {
 		eff = fmt.Sprintf(`<span class="eff">%s</span>`, html.EscapeString(effort))
 	}
 	return fmt.Sprintf(`<a class="card" href="%s"><div class="t">%s%s</div><div class="proj">%s</div></a>`,
-		projHref(pid, slug, web), html.EscapeString(title), eff, html.EscapeString(pid))
+		projLink(pid, slug, web), html.EscapeString(title), eff, html.EscapeString(pid))
 }
 
 // hubBoardHTML renders one board of Doing + Specced + Todo tasks across every
@@ -753,7 +769,7 @@ func hubBoardHTML(projects []HubProject, web bool) string {
 	var doing, blocked, specced, todo strings.Builder
 	nDoing, nBlocked, nSpecced, nTodo := 0, 0, 0, 0
 	for _, p := range projects {
-		tasks, _ := p.Store.ListNodes("task")
+		tasks, _ := hubNodes.list(p.Store, "task")
 		for _, t := range tasks {
 			card := hubTaskCard(p.ID, t.FM.Title, t.FM.Effort, t.Slug, web)
 			switch t.FM.Status {
@@ -785,17 +801,17 @@ func hubBoardHTML(projects []HubProject, web bool) string {
 func hubRoadmapHTML(projects []HubProject, web bool) string {
 	buckets := map[string]*strings.Builder{"now": {}, "next": {}, "later": {}, "": {}}
 	for _, p := range projects {
-		epics, _ := p.Store.ListNodes("epic")
+		epics, _ := hubNodes.list(p.Store, "epic")
 		// Tasks, because the status shown is the one computed from them — the
 		// stored epic field is a stamp-time cache and drifts between stamps.
-		tasks, _ := p.Store.ListNodes("task")
+		tasks, _ := hubNodes.list(p.Store, "task")
 		for _, e := range epics {
 			h := e.FM.Horizon
 			if _, ok := buckets[h]; !ok {
 				h = ""
 			}
 			fmt.Fprintf(buckets[h], `<a class="card" href="%s"><div class="t">%s <span class="eff">%s</span></div><div class="proj">%s</div></a>`,
-				projHref(p.ID, e.Slug, web), html.EscapeString(e.FM.Title),
+				projLink(p.ID, e.Slug, web), html.EscapeString(e.FM.Title),
 				html.EscapeString(orDash(core.EpicDisplayStatus(tasks, e))), html.EscapeString(p.ID))
 		}
 	}
@@ -818,7 +834,7 @@ func hubLogHTML(projects []HubProject, web bool) string {
 	}
 	var rows []row
 	for _, p := range projects {
-		entries, _ := p.Store.ListNodes("entry")
+		entries, _ := hubNodes.list(p.Store, "entry")
 		for _, e := range entries {
 			rows = append(rows, row{p.ID, e.FM.Title, e.FM.Date, e.FM.Time, e.Slug, e.IsDraft()})
 		}
@@ -839,7 +855,7 @@ func hubLogHTML(projects []HubProject, web bool) string {
 			draft = ` <span class="eff">draft</span>`
 		}
 		fmt.Fprintf(&b, `<a class="card" href="%s"><div class="t">%s%s</div><div class="m"><span class="b">%s</span><span class="proj">%s</span></div></a>`,
-			projHref(r.pid, r.slug, web), html.EscapeString(r.title), draft, html.EscapeString(r.date), html.EscapeString(r.pid))
+			projLink(r.pid, r.slug, web), html.EscapeString(r.title), draft, html.EscapeString(r.date), html.EscapeString(r.pid))
 	}
 	return hubShell("log", b.String(), web, projects)
 }

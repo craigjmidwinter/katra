@@ -46,6 +46,7 @@ it after upgrading katra to pick up new hook wiring. Other harnesses use
 | Flag | Meaning |
 | --- | --- |
 | `--no-gate` | Install the session nudges but not the blocking commit gate. |
+| `--uninstall` | Remove what setup installed in this repo: the skill, katra's hooks in `.claude/settings.json`, the post-commit block and the hub registry entry. Never touches `katra/`. See [Uninstalling](https://github.com/craigjmidwinter/katra#uninstalling). |
 
 See [Agents](agents) for what each hook does and what the gate blocks.
 
@@ -388,7 +389,7 @@ These exist for the [hooks](agents) to call. You can run them by hand, and
 | `katra hub list` | List every registered katra, pruning ones that no longer exist. |
 | `katra hub scan [root...]` | Find and register every katra under a root. |
 | `katra hub serve [--port N]` | Serve them all from one URL. Defaults to `4200`. |
-| `katra hub install` | Install a launchd agent so the hub runs at login (macOS). |
+| `katra hub install [--port N] [--dry-run]` | Install a launchd agent so the hub runs at login (macOS). `--dry-run` prints the plist, its path, the log path and the `launchctl` commands, and changes nothing; it works on any OS. |
 | `katra hub uninstall` | Remove it. |
 
 See [The hub](hub).
