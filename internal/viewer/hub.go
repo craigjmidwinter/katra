@@ -160,7 +160,7 @@ func ServeHub(load func() ([]HubProject, error), port int, lan bool) error {
 	fmt.Printf("  ───────────────────────────────\n")
 	printAddresses(port, lan)
 	fmt.Printf("  serving every registered katra. Ctrl-C to stop.\n\n")
-	return http.Serve(ln, hubHandler(set))
+	return serveOn(ln, checkHost(hubHandler(set), lan))
 }
 
 // hubHandler is the hub's whole HTTP surface, every route behind the security

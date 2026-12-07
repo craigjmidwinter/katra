@@ -457,7 +457,7 @@ About five minutes, from inside a git repository.
    ```
 
    ```
-     local:   http://localhost:8080/
+     local:   http://127.0.0.1:8080/
      watching katra — open tabs reload on change. Ctrl-C to stop.
    ```
 
@@ -640,7 +640,7 @@ A katra is per-repository, which is right for the log and wrong for "what have I
 been doing?".
 
 ```bash
-katra hub serve          # http://localhost:4200 — every registered katra
+katra hub serve          # http://127.0.0.1:4200 — every registered katra
 katra hub install        # run it at login (macOS launchd)
 ```
 

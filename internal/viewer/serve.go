@@ -36,12 +36,12 @@ func Serve(s *core.Store, port int, lan bool) error {
 	fmt.Printf("  ───────────────────────────────\n")
 	printAddresses(port, lan)
 	fmt.Printf("  watching %s — open tabs reload on change. Ctrl-C to stop.\n\n", s.Dir)
-	return http.Serve(ln, serveHandler(s, hub))
+	return serveOn(ln, checkHost(serveHandler(s, hub), lan))
 }
 
 // listen opens the servers' port. There is no authentication, so it is
 // reachable from this machine only unless the user asks for the network.
-func listen(port int, lan bool) (net.Listener, error) {
+var listen = func(port int, lan bool) (net.Listener, error) {
 	host := "127.0.0.1"
 	if lan {
 		host = ""
@@ -49,9 +49,13 @@ func listen(port int, lan bool) (net.Listener, error) {
 	return net.Listen("tcp", fmt.Sprintf("%s:%d", host, port))
 }
 
+// serveOn runs a server's handler on its listener. Tests replace it, and listen,
+// to see what Serve and ServeHub really start.
+var serveOn = http.Serve
+
 // printAddresses says where the page can be reached.
 func printAddresses(port int, lan bool) {
-	fmt.Printf("  local:   http://localhost:%d/\n", port)
+	fmt.Printf("  local:   http://127.0.0.1:%d/\n", port)
 	if !lan {
 		return
 	}

@@ -15,11 +15,16 @@ question "what have I been doing?". The hub serves every registered katra from
 one URL.
 
 ```bash
-katra hub serve            # http://localhost:4200
+katra hub serve            # http://127.0.0.1:4200
 ```
 
 It answers this machine only. `--lan` listens on all interfaces; there is no
 authentication.
+
+A request is also refused with 403 unless its `Host` is `localhost`,
+`127.0.0.1` or `[::1]`, so that a web page cannot reach the server under its own
+domain name. With `--lan` the machine's hostname and network addresses work too.
+A reverse proxy in front must send one of these names.
 
 ![The hub's Projects view: a grid of in-flight tasks and draft entries pulled from 14 separate repositories, each card labelled with its own project]({{ "/assets/screenshots/hub-projects.png" | relative_url }})
 

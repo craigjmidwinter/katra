@@ -15,7 +15,7 @@
     3. cp contrib/launchd/com.katra.hub.plist ~/Library/LaunchAgents/
     4. launchctl load -w ~/Library/LaunchAgents/com.katra.hub.plist
 
-  Then http://localhost:4200/ is the hub, and it starts again at every login.
+  Then http://127.0.0.1:4200/ is the hub, and it starts again at every login.
 
   To pick up a rebuilt binary, restart the agent — it holds the old one open:
 

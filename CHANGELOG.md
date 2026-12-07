@@ -154,6 +154,11 @@ first release, everything lands under `[Unreleased]`.
   to listen on every interface with no authentication, including the login agent
   from `katra hub install`. Pass `--lan` for the old behaviour. An installed agent
   becomes loopback-only when it next starts on this version.
+- **Both servers refuse a request under a name that is not theirs** (403), which
+  stops DNS rebinding. Accepted: `localhost`, `127.0.0.1`, `[::1]`, and with
+  `--lan` the hostname and network addresses. A reverse proxy or a `name.local`
+  address that sends another `Host` is now refused. The servers print
+  `127.0.0.1` rather than `localhost`.
 - **The hub parses each project once, not once a request.** Parsed nodes are
   cached per store and type, and reused only while every file's name, size
   and mtime is unchanged, so an edit shows on the next load as before. On 15

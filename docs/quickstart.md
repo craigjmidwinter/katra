@@ -103,7 +103,7 @@ its type — image, video, or, for an `.html` file, an `embed`. See
 katra serve
 ```
 
-Serves on `http://localhost:8080`, to this machine only (`--lan` shares it on
+Serves on `http://127.0.0.1:8080`, to this machine only (`--lan` shares it on
 the network, with no authentication), and reloads open tabs
 whenever a file under `katra/` changes. Leave it running in a split while you
 write.

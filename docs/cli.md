@@ -19,7 +19,7 @@ katra new "Reworked the swing"   # start a draft
 katra append "Why X over Y."     # write into it
 katra capture shot.png           # drop a screenshot into it
 katra stamp                      # attach HEAD's hash + diffstat, publish it
-katra serve                      # live page at http://localhost:8080
+katra serve                      # live page at http://127.0.0.1:8080
 ```
 
 Everything below is the full reference: every command, every flag.
@@ -145,7 +145,9 @@ List entries, newest first.
 
 ### `katra serve`
 
-Serve the live, auto-reloading page. It answers this machine only.
+Serve the live, auto-reloading page. It answers this machine only, and only
+requests whose `Host` is `localhost`, `127.0.0.1` or `[::1]` (with `--lan`, also
+the machine's hostname and network addresses).
 
 | Flag | Meaning |
 | --- | --- |

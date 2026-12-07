@@ -14,7 +14,7 @@
 #   3. systemctl --user daemon-reload
 #      systemctl --user enable --now katra-hub.service
 #
-# Then http://localhost:4200/ is the hub.
+# Then http://127.0.0.1:4200/ is the hub.
 #
 # To have it run without you being logged in:  sudo loginctl enable-linger $USER
 # To pick up a rebuilt binary:                 systemctl --user restart katra-hub

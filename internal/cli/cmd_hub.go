@@ -164,7 +164,7 @@ func hubInstallCmd() *cobra.Command {
 				return fmt.Errorf("launchctl load: %v: %s", err, out)
 			}
 			fmt.Printf("✓ hub agent installed → %s\n", plan.plistPath)
-			fmt.Printf("  serving on http://localhost:%d/ at login; logs at %s\n", port, plan.logPath)
+			fmt.Printf("  serving on http://127.0.0.1:%d/ at login; logs at %s\n", port, plan.logPath)
 			if lan {
 				fmt.Printf("  warning: --lan, no authentication — anyone on the network can read the hub.\n")
 			}
