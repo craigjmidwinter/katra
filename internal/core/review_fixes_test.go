@@ -86,6 +86,36 @@ func TestMigrateOntoNullKeys(t *testing.T) {
 	}
 }
 
+// TestMigrateSkipsUnreadableNodes is Daisy's N1: an unreadable value reads as
+// empty, so a matching tag must not be migrated over it. The node is listed as
+// skipped and its file is not touched.
+func TestMigrateSkipsUnreadableNodes(t *testing.T) {
+	for name, front := range map[string]string{
+		"list owner":     "tags: [owner:craig]\nowner: [a, b]\n",
+		"map blocked_by": "tags: [blocked-by:other-task]\nblocked_by: {task: why}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newTestStore(t)
+			src := "---\ntitle: Odd\ndate: \"2026-12-07\"\ntype: task\nstatus: todo\n" + front + "---\n\nBody.\n"
+			p := writeTask(t, s, "2026-12-07-odd.md", src)
+			nodes, err := s.ListNodes("task")
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan := PlanInterimTags(nodes)
+			if len(plan) != 1 || plan[0].Changed() || len(plan[0].Skipped) != 1 || !strings.Contains(plan[0].Skipped[0], "cannot read") {
+				t.Fatalf("want one skipped node and no change, got %+v", plan)
+			}
+			if err := plan[0].Apply(); err != nil {
+				t.Fatal(err)
+			}
+			if b, _ := os.ReadFile(p); string(b) != src {
+				t.Errorf("the file changed:\n%s", b)
+			}
+		})
+	}
+}
+
 func TestReviewLowNotes(t *testing.T) {
 	// Two size tags are a conflict, not last-one-wins.
 	plan := PlanInterimTags([]Entry{{Slug: "n", FM: Frontmatter{Type: "task", Tags: []string{"size:S", "size:XL"}}}})

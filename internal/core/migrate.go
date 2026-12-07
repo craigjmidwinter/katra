@@ -21,8 +21,8 @@ const (
 )
 
 // TagMigration is the plan for one node. Changes describes each edit for a
-// dry run; Skipped describes tags left in place and why. Node is the node as
-// it would be written.
+// dry run; Skipped describes tags, or a whole node, left alone and why. Node
+// is the node as it would be written.
 type TagMigration struct {
 	Node    Entry
 	Changes []string
@@ -38,6 +38,10 @@ type TagMigration struct {
 // reported. A size tag is the more specific record (the scale had no XL, so
 // those tasks were written `effort: L` with `size:XL` beside it), so it wins
 // over effort when it is on the scale.
+//
+// A node with unreadable values is skipped whole. Those fields read as empty,
+// so a tag would look free to fill them, and Apply edits the raw YAML, where
+// filling one erases what was written by hand.
 func PlanInterimTags(nodes []Entry) []TagMigration {
 	var out []TagMigration
 	for _, n := range nodes {
@@ -45,6 +49,11 @@ func PlanInterimTags(nodes []Entry) []TagMigration {
 			continue
 		}
 		m := TagMigration{Node: n}
+		if len(n.Unreadable) > 0 {
+			m.Skipped = []string{fmt.Sprintf("whole node: frontmatter has values katra cannot read (%s), fix them by hand and rerun", strings.Join(n.Unreadable, "; "))}
+			out = append(out, m)
+			continue
+		}
 		var owners, sizes []string
 		for _, t := range n.FM.Tags {
 			if v, ok := cutTag(t, tagOwner); ok {

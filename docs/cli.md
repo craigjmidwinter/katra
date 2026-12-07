@@ -211,6 +211,9 @@ Without `--write` it prints the plan per node and changes no file. With
 change, and quoting, key order and the body are left exactly as they were. A
 second run finds nothing to do.
 
+A task or epic with a frontmatter value katra cannot read (a list under
+`owner`, say) is skipped whole and listed; fix it by hand and run again.
+
 A conflict stays a tag and is reported: two owner tags or two size tags on one
 node, an owner tag that disagrees with an existing `owner`, a size off the
 scale. Each file is checked to read back with the planned values before it is

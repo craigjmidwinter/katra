@@ -27,6 +27,9 @@ first release, everything lands under `[Unreleased]`.
   katra cannot hold (a list under `owner`) leaves that field empty, is
   reported by `doctor`, and stops katra rewriting the file rather than
   erasing the value. Reported in review before release.
+- **`katra migrate interim-tags` skips a node with values it cannot read**
+  and lists it, where a matching tag could overwrite a hand-written list or map.
+  Reported in review before release.
 - **`katra migrate interim-tags` no longer writes an unreadable file** when
   the key it fills was present but empty (`owner:`), and checks every file
   reads back as planned before replacing it.

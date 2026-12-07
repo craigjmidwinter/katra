@@ -49,11 +49,11 @@ func migrateInterimTagsCmd() *cobra.Command {
 					fmt.Printf("    %s\n", c)
 				}
 				for _, sk := range m.Skipped {
-					fmt.Printf("    left as a tag: %s\n", sk)
+					fmt.Printf("    skipped: %s\n", sk)
 				}
 			}
 			if !write {
-				fmt.Printf("\ndry run: %d node(s) would change, %d tag(s) left in place. Nothing written — rerun with --write.\n", changed, skipped)
+				fmt.Printf("\ndry run: %d node(s) would change, %d item(s) skipped. Nothing written — rerun with --write.\n", changed, skipped)
 				return nil
 			}
 			for _, m := range plan {
@@ -64,7 +64,7 @@ func migrateInterimTagsCmd() *cobra.Command {
 					return fmt.Errorf("%s: %w (nodes before it were written; rerun to finish, it is idempotent)", m.Node.Slug, err)
 				}
 			}
-			fmt.Printf("\n✓ migrated %d node(s); %d tag(s) left in place.\n", changed, skipped)
+			fmt.Printf("\n✓ migrated %d node(s); %d item(s) skipped.\n", changed, skipped)
 			return nil
 		},
 	}
