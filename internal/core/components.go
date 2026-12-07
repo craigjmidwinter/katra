@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"html"
+	"net/url"
 	"strings"
 
 	"github.com/yuin/goldmark"
@@ -27,6 +28,18 @@ type embedSpec struct {
 	Caption string `yaml:"caption"`
 }
 
+// relativeSrc reports whether src is a relative path: no scheme, no host and no
+// leading slash. Backslashes, control characters and surrounding space are
+// refused, because a browser rewrites them into forms that are none of those.
+func relativeSrc(src string) bool {
+	odd := func(r rune) bool { return r < 0x20 || r == 0x7f || r == '\\' }
+	if src != strings.TrimSpace(src) || strings.IndexFunc(src, odd) >= 0 || strings.HasPrefix(src, "/") {
+		return false
+	}
+	u, err := url.Parse(src)
+	return err == nil && u.Scheme == "" && u.Host == "" && u.Opaque == ""
+}
+
 func renderEmbed(body string) (string, error) {
 	var s embedSpec
 	if err := yaml.Unmarshal([]byte(body), &s); err != nil {
@@ -34,6 +47,12 @@ func renderEmbed(body string) (string, error) {
 	}
 	if s.Src == "" {
 		return "", fmt.Errorf("embed requires a src")
+	}
+	if !relativeSrc(s.Src) {
+		// A visible refusal, not an error: the rest of the entry still renders.
+		// The src is not repeated.
+		return `<figure class="dl-embed"><p class="dl-embed-refused">Embed not shown: its src must be a relative path, such as media/demo.html.</p>` +
+			figcap(s.Caption) + `</figure>`, nil
 	}
 	if s.Height == 0 {
 		s.Height = 480

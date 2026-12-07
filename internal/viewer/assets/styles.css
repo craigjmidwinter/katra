@@ -590,6 +590,7 @@ h1, h2, h3, h4 { font-family: var(--serif); font-weight: 600; letter-spacing: -0
 .dl-callout-note { border-left: 3px solid var(--t-entry); background: #eef3f9; color: #33506f; }
 .dl-callout-warning { border-left: 3px solid var(--amber); background: #faf4e6; color: var(--amber-ink); }
 
+.dl-embed-refused { padding: 16px; border: 1px dashed var(--line-2); border-radius: 10px; }
 .dl-embed iframe { width: 100%; border: 1px solid var(--line-2); border-radius: 10px; background: #000; }
 .dl-video video { width: 100%; border-radius: 10px; border: 1px solid var(--line-2); display: block; }
 
