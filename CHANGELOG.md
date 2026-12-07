@@ -16,6 +16,13 @@ first release, everything lands under `[Unreleased]`.
   really a link to any file on the host, and katra rendered and published it.
   Such a path is now skipped with a warning, and writes through it are refused.
   Links that stay inside the katra still work.
+- **The katra directory may not be a link to somewhere else,** such as another
+  project's katra: it must resolve below the directory holding it. A store kept
+  elsewhere by symlink must now be reached by its real path (`KATRA_DIR`).
+- **`doctor`, `task spec` and the MCP server no longer check whether a file
+  outside the repository exists.** Such a reference is reported as outside.
+- **Media import no longer writes into a `media/` that links outside the
+  katra,** with or without `--allow-external-media`.
 - **An embed's `src` must be a relative path.** Anything else renders as a
   placeholder. The page policy already blocked external frames.
 - **Every media path that leads outside `media/` gets the same 403,** whether or

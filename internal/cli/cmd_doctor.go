@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/craigjmidwinter/katra/internal/core"
@@ -31,6 +30,7 @@ func doctorCmd() *cobra.Command {
 				return err
 			}
 			drafts := 0
+			follow := s.RefFollower()
 			var blind []core.Entry // published entries carrying no visual
 			for _, e := range entries {
 				if e.IsDraft() {
@@ -43,7 +43,11 @@ func doctorCmd() *cobra.Command {
 					problems++
 				}
 				for _, ref := range core.MediaRefs(e.Body) {
-					p := filepath.Join(s.Dir, ref)
+					p, inside := follow(ref)
+					if !inside {
+						fmt.Printf("  ⚠ %s: media %s is outside the repository — not checked\n", e.Slug, ref)
+						continue
+					}
 					if _, err := os.Stat(p); err != nil {
 						fmt.Printf("  ✗ %s: missing media %s\n", e.Slug, ref)
 						problems++
@@ -113,8 +117,11 @@ func doctorCmd() *cobra.Command {
 					if n.Kind() != "task" || n.FM.Spec == "" {
 						continue
 					}
-					if kind, _ := core.ResolveSpec(nodes, root, n.FM.Spec); kind == "" {
+					switch kind, _ := core.ResolveSpec(nodes, root, n.FM.Spec); kind {
+					case "":
 						fmt.Printf("  ⚠ %s: spec %q resolves to neither a node nor a file\n", n.Slug, n.FM.Spec)
+					case "outside":
+						fmt.Printf("  ⚠ %s: spec %q is outside the repository — not checked\n", n.Slug, n.FM.Spec)
 					}
 				}
 			}
@@ -128,7 +135,12 @@ func doctorCmd() *cobra.Command {
 					used[strings.TrimPrefix(e.FM.Cover, "media/")] = true
 				}
 			}
-			if mfiles, _ := os.ReadDir(s.MediaDir()); mfiles != nil {
+			// A media/ that leaves the repository is not listed either.
+			var mfiles []os.DirEntry
+			if dir, inside := follow("media"); inside {
+				mfiles, _ = os.ReadDir(dir)
+			}
+			if mfiles != nil {
 				orphans := 0
 				for _, mf := range mfiles {
 					if !mf.IsDir() && !used[mf.Name()] {

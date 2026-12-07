@@ -466,8 +466,11 @@ func handleTaskSpec(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallTool
 	msg := fmt.Sprintf("set %s spec → %s (status: %s)", e.Slug, ref, e.FM.Status)
 	nodes, _ := s.ListNodes()
 	root, _ := s.RepoRoot()
-	if kind, _ := core.ResolveSpec(nodes, root, ref); kind == "" {
+	switch kind, _ := core.ResolveSpec(nodes, root, ref); kind {
+	case "":
 		msg += "; warning: ref resolves to neither a node nor a file yet — `katra doctor` will flag it until it does"
+	case "outside":
+		msg += "; warning: ref is outside the repository — not checked"
 	}
 	return mcp.NewToolResultText(msg), nil
 }
