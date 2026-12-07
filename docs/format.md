@@ -20,7 +20,11 @@ A node file, a type directory or `config.yml` may be a symlink only while it
 resolves inside the katra directory and outside `.state/`. Otherwise it is
 skipped, with a warning naming it. A skipped `config.yml` counts as empty. The
 files in `.state/` and the katra's `.gitignore` must resolve inside it too.
-For `media/`, see [Configuration](configuration#media-kept-elsewhere).
+The katra directory itself may be a symlink only to somewhere below the
+directory that holds it. katra never writes into a `media/` that links outside.
+A `spec:` or media reference that leads out of the repository is reported as
+outside and not looked at. For `media/`, see
+[Configuration](configuration#media-kept-elsewhere).
 
 ## Layout
 

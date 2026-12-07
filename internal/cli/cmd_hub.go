@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sync"
 
 	"github.com/craigjmidwinter/katra/internal/core"
 	"github.com/craigjmidwinter/katra/internal/viewer"
@@ -262,12 +264,21 @@ func hubProjects() ([]viewer.HubProject, error) {
 	for _, dir := range r.Projects {
 		s, err := core.FindStore(dir)
 		if err != nil {
+			// The hub reloads every few seconds: say it once.
+			if errors.Is(err, core.ErrLinkedStore) {
+				if _, seen := refusedStores.LoadOrStore(dir, true); !seen {
+					fmt.Fprintf(os.Stderr, "katra: not served: %v\n", err)
+				}
+			}
 			continue
 		}
 		projects = append(projects, viewer.HubProject{ID: projectID(dir, used), Store: s})
 	}
 	return projects, nil
 }
+
+// refusedStores holds the registered katras already reported as refused.
+var refusedStores sync.Map
 
 // projectID derives a stable URL slug from a store dir: the repo name (the dir
 // holding the katra/), de-duplicated with a numeric suffix on collision.

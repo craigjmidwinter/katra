@@ -1,9 +1,11 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 )
 
@@ -81,6 +83,110 @@ func (s *Store) readable(path string) bool {
 func (s *Store) absent() bool {
 	_, err := os.Lstat(s.Dir)
 	return os.IsNotExist(err)
+}
+
+// ErrLinkedStore refuses a katra directory that is a link to somewhere else,
+// such as another project's katra next door.
+var ErrLinkedStore = errors.New("this katra directory is a link that leads outside the directory holding it — use the real directory, or set KATRA_DIR to it")
+
+// linkedAway reports whether dir is a symlink leading anywhere but below the
+// directory that holds it. Every other check judges paths against the katra
+// directory, so the directory itself has to be where it appears to be.
+func linkedAway(dir string) bool {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return true
+	}
+	if fi, err := os.Lstat(dir); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return true
+	}
+	holder := filepath.Dir(dir)
+	return !IsOrHolds(holder, resolved) || IsOrHolds(resolved, mustResolve(holder))
+}
+
+func mustResolve(p string) string {
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		return resolved
+	}
+	return p
+}
+
+// followInside follows ref from root one step at a time and returns where it
+// leads. inside is false as soon as a step would leave root, and nothing out
+// there is looked at: not even whether it exists, which would otherwise be
+// something a katra could be written to find out about its host.
+func followInside(root, ref string) (path string, inside bool) {
+	if filepath.IsAbs(ref) || filepath.VolumeName(ref) != "" || strings.HasPrefix(ref, "/") {
+		return "", false
+	}
+	base := mustResolve(filepath.Clean(root))
+	split := func(p string) []string {
+		return strings.FieldsFunc(filepath.FromSlash(p), func(r rune) bool { return r == filepath.Separator })
+	}
+	cur, todo := base, split(ref)
+	for links := 0; len(todo) > 0; {
+		part := todo[0]
+		todo = todo[1:]
+		switch part {
+		case ".":
+			continue
+		case "..":
+			if cur == base {
+				return "", false
+			}
+			cur = filepath.Dir(cur) // cur has no links in it
+			continue
+		}
+		next := filepath.Join(cur, part)
+		fi, err := os.Lstat(next)
+		if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			cur = next
+			continue
+		}
+		target, err := os.Readlink(next)
+		if links++; err != nil || links > 40 {
+			return "", false
+		}
+		if filepath.IsAbs(target) {
+			// Taken as text, not cleaned: "a/.." means something else when a
+			// is itself a link.
+			rest, ok := "", false
+			for _, r := range []string{base, filepath.Clean(root)} {
+				if target == r {
+					rest, ok = "", true
+					break
+				}
+				if after, found := strings.CutPrefix(target, r+string(filepath.Separator)); found {
+					rest, ok = after, true
+					break
+				}
+			}
+			if !ok {
+				return "", false
+			}
+			cur, target = base, rest
+		}
+		todo = append(split(target), todo...)
+	}
+	return cur, true
+}
+
+// RefFollower returns a function that follows a reference written relative to
+// the katra directory, such as media/x.png. The boundary is the repository, or
+// the katra without one. It is found once, because that runs git.
+func (s *Store) RefFollower() func(ref string) (path string, inside bool) {
+	root, prefix := s.Dir, ""
+	if repo, err := s.RepoRoot(); err == nil {
+		r := mustResolve(repo)
+		if rel, err := filepath.Rel(r, mustResolve(s.Dir)); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			root, prefix = r, filepath.ToSlash(rel)+"/"
+		}
+	}
+	return func(ref string) (string, bool) { return followInside(root, prefix+ref) }
 }
 
 // warned remembers what has been reported, because the servers read the store
