@@ -332,9 +332,9 @@ func navHref(key string, web bool) string {
 // relative p/<id>/index.html for a static build. anchor may be "".
 //
 // It returns a URL, not markup: id and anchor are percent-encoded so neither
-// can end the path segment or the fragment early. Ids and slugs pass
-// core.Slugify today, which makes the encoding a no-op, but the hub reads them
-// from other repos' trees, so the link builder does not lean on that. HTML
+// can end the path segment or the fragment early. Ids pass core.Slugify, but
+// slugs do not: they come from filenames in other repos' trees, so a hostile
+// filename reaches this function as written. HTML
 // callers use projLink, which also escapes the URL for an attribute; the JSON
 // API uses projHref directly, where HTML escaping would corrupt the URL.
 func projHref(id, anchor string, web bool) string {

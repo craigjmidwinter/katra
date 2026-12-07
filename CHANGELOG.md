@@ -19,12 +19,18 @@ first release, everything lands under `[Unreleased]`.
   `javascript:` links in entries no longer run, and remote images and frames are
   blocked. This changes existing content: see
   [the migration note](docs/components.md#migrating-to-the-opaque-origin-sandbox).
-- **Hub links encode the project id and slug.** They pass `core.Slugify`
-  today, so no link changes, but the hub reads them from other repos' trees
-  and no longer relies on that. Links in pages are also attribute-escaped.
+- **Fixed stored cross-site scripting in the hub.** A node's slug comes from
+  its filename, which does not pass `core.Slugify`, and the hub reads other
+  repositories' trees: a hostile filename could inject script into hub pages.
+  Hub links now encode the project id and slug, and are attribute-escaped.
 
 ### Fixed
 
+- **`katra setup` and `setup --uninstall` leave your own hooks alone.** Only the
+  exact commands setup writes count as katra's, not any command that mentions
+  katra. `settings.json` is replaced by a rename, not rewritten in place.
+- **`katra setup --uninstall` checks every step before removing anything,** and
+  exits non-zero if any step fails.
 - **One hand-written value of the wrong shape no longer makes the whole store
   unreadable.** `blocked_by: other-task` reads as a one-item list; a shape
   katra cannot hold (a list under `owner`) leaves that field empty, is

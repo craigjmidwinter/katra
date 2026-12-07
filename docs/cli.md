@@ -46,7 +46,7 @@ it after upgrading katra to pick up new hook wiring. Other harnesses use
 | Flag | Meaning |
 | --- | --- |
 | `--no-gate` | Install the session nudges but not the blocking commit gate. |
-| `--uninstall` | Remove what setup installed in this repo: the skill, katra's hooks in `.claude/settings.json`, the post-commit block and the hub registry entry. Never touches `katra/`. See [Uninstalling](https://github.com/craigjmidwinter/katra#uninstalling). |
+| `--uninstall` | Remove what setup installed in this repo: the skill, katra's hooks in `.claude/settings.json`, the post-commit block and the hub registry entry. Never touches `katra/`. Checks every step first, and exits non-zero if any step fails. See [Uninstalling](https://github.com/craigjmidwinter/katra#uninstalling). |
 
 See [Agents](agents) for what each hook does and what the gate blocks.
 

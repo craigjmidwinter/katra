@@ -3,10 +3,10 @@ package cli
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/craigjmidwinter/katra/internal/core"
 	"github.com/spf13/cobra"
@@ -15,8 +15,8 @@ import (
 //go:embed embed/SKILL.md
 var katraSkill string
 
-// Hook command strings written into .claude/settings.json. All are tagged with
-// "katra" so setup can find and replace its own entries idempotently. Every hook
+// Hook command strings written into .claude/settings.json. Setup and uninstall
+// recognise their own entries by these exact strings. Every hook
 // routes through the single `katra agent-hook <event>` adapter (fail-open).
 const (
 	hookSessionStart = `katra agent-hook session-start`
@@ -29,6 +29,23 @@ const (
 	// `git commit` whose staged code has no reconciliation receipt.
 	hookPreCommit = `katra agent-hook pre-commit`
 )
+
+// katraHookCommands is every command any version of setup has written. A hook
+// is katra's only if its command is one of these: a user's own hook may well
+// mention katra. Keep a retired command here, so that upgrading replaces it.
+var katraHookCommands = map[string]bool{
+	hookSessionStart: true,
+	hookTurnStart:    true,
+	hookPostTool:     true,
+	hookStop:         true,
+	hookPreCompact:   true,
+	hookSessionEnd:   true,
+	hookPreCommit:    true,
+
+	`echo '📓 katra — log work as you go: katra new "…"; the hub board/log shows everything.'`:                       true,
+	`katra check --quiet 2>/dev/null || echo '📓 katra — staged changes but no active draft. Log it: katra new "…"'`: true,
+	`katra guard`: true,
+}
 
 func setupCmd() *cobra.Command {
 	var noGate, uninstall bool
@@ -112,7 +129,7 @@ func setupCmd() *cobra.Command {
 
 // mergeKatraHooks idempotently writes katra's hooks into a Claude Code
 // settings.json, preserving any other settings and replacing only katra's own
-// prior entries (identified by a "katra" substring in the command).
+// prior entries (identified by their exact commands).
 func mergeKatraHooks(path string, gate bool) error {
 	settings := map[string]any{}
 	if b, err := os.ReadFile(path); err == nil {
@@ -144,16 +161,10 @@ func mergeKatraHooks(path string, gate bool) error {
 		}
 		return g
 	}
-	// setEvent drops any existing katra-owned groups for an event, then appends ours.
+	// setEvent drops any existing katra hooks for an event, then appends ours.
 	setEvent := func(event string, mine map[string]any) {
-		var kept []any
-		if existing, ok := hooks[event].([]any); ok {
-			for _, e := range existing {
-				if !groupIsKatra(e) {
-					kept = append(kept, e)
-				}
-			}
-		}
+		existing, _ := hooks[event].([]any)
+		kept, _ := withoutKatraHooks(existing)
 		hooks[event] = append(kept, mine)
 	}
 
@@ -167,12 +178,7 @@ func mergeKatraHooks(path string, gate bool) error {
 		setEvent("PreToolUse", group(hookPreCommit, "Bash"))
 	} else if existing, ok := hooks["PreToolUse"].([]any); ok {
 		// drop any prior katra gate, keep other PreToolUse hooks
-		var kept []any
-		for _, e := range existing {
-			if !groupIsKatra(e) {
-				kept = append(kept, e)
-			}
-		}
+		kept, _ := withoutKatraHooks(existing)
 		if len(kept) == 0 {
 			delete(hooks, "PreToolUse")
 		} else {
@@ -188,29 +194,136 @@ func mergeKatraHooks(path string, gate bool) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(out, '\n'), 0o644)
+	return writeFileAtomic(path, append(out, '\n'))
 }
 
-// groupIsKatra reports whether a hook-group entry is one katra manages.
-func groupIsKatra(e any) bool {
-	g, ok := e.(map[string]any)
-	if !ok {
-		return false
-	}
-	list, _ := g["hooks"].([]any)
-	for _, h := range list {
-		hm, _ := h.(map[string]any)
-		if c, _ := hm["command"].(string); strings.Contains(c, "katra") {
-			return true
+// withoutKatraHooks returns a copy of an event's hook groups with katra's own
+// hooks taken out, and how many it took. A group is dropped only when that
+// leaves it empty, so a user's hook sharing a group with katra's survives.
+func withoutKatraHooks(groups []any) (kept []any, removed int) {
+	for _, e := range groups {
+		g, ok := e.(map[string]any)
+		if !ok {
+			kept = append(kept, e)
+			continue
+		}
+		list, _ := g["hooks"].([]any)
+		var others []any
+		for _, h := range list {
+			hm, _ := h.(map[string]any)
+			if c, _ := hm["command"].(string); katraHookCommands[c] {
+				removed++
+			} else {
+				others = append(others, h)
+			}
+		}
+		if len(others) == len(list) {
+			kept = append(kept, e)
+		} else if len(others) > 0 {
+			trimmed := map[string]any{}
+			for k, v := range g {
+				trimmed[k] = v
+			}
+			trimmed["hooks"] = others
+			kept = append(kept, trimmed)
 		}
 	}
-	return false
+	return kept, removed
+}
+
+// writeFileAtomic replaces path by writing beside it and renaming over it, so
+// an interrupted run leaves the old file or the new one, never half of one. A
+// symlinked path is followed, so the link survives, and an existing file keeps
+// its mode.
+func writeFileAtomic(path string, data []byte) error {
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
+	mode := os.FileMode(0o644)
+	if fi, err := os.Stat(path); err == nil {
+		mode = fi.Mode().Perm()
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".katra-settings-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name()) // a no-op once renamed
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), mode); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// checkUninstall looks at everything uninstall is about to change, so that a
+// problem stops the run before anything has been removed.
+func checkUninstall(s *core.Store, skillPath, settingsPath string, inGit bool) error {
+	var errs []error
+	if _, err := os.Lstat(skillPath); err != nil && !os.IsNotExist(err) {
+		errs = append(errs, fmt.Errorf("skill: %w", err))
+	}
+	if _, _, err := readSettings(settingsPath); err != nil {
+		errs = append(errs, fmt.Errorf("settings.json: %w", err))
+	}
+	if inGit {
+		if err := s.CheckHook(); err != nil {
+			errs = append(errs, fmt.Errorf("git hook: %w", err))
+		}
+	}
+	if _, err := core.LoadRegistry(); err != nil {
+		errs = append(errs, fmt.Errorf("hub registry: %w", err))
+	}
+	return errors.Join(errs...)
+}
+
+// hasGitDir reports whether dir or a parent holds .git. It asks the filesystem
+// rather than git, so a repository that git refuses to read still counts, and
+// its hook failure is reported instead of skipped.
+func hasGitDir(dir string) bool {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return true
+	}
+	for {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			return true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
+}
+
+// readSettings parses a Claude Code settings.json. found is false, with no
+// error, when there is no file.
+func readSettings(path string) (settings map[string]any, found bool, err error) {
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil, false, nil
+	} else if err != nil {
+		return nil, false, err
+	}
+	if err := json.Unmarshal(b, &settings); err != nil {
+		// Unlike setup, which overwrites from scratch, uninstall must not
+		// clobber a file it cannot read.
+		return nil, true, fmt.Errorf("not valid JSON, left unchanged — fix it or remove the katra entries by hand: %w", err)
+	}
+	return settings, true, nil
 }
 
 // setupUninstall reverses setup in the repo that holds the current store. It
 // removes only what setup writes and leaves the store alone: uninstalling the
 // automation is not abandoning the log. Each step is reported, including the
-// ones that found nothing, so a second run is a harmless no-op.
+// ones that found nothing, so a second run is a harmless no-op. Everything is
+// checked before anything is removed, and any failed step makes the run fail.
 func setupUninstall(wd string) error {
 	s, err := resolveStore()
 	if err != nil {
@@ -221,9 +334,19 @@ func setupUninstall(wd string) error {
 		root = r
 	}
 
+	skillPath := filepath.Join(root, ".claude", "skills", "katra", "SKILL.md")
+	settingsPath := filepath.Join(root, ".claude", "settings.json")
+	inGit := hasGitDir(s.Dir)
+	if err := checkUninstall(s, skillPath, settingsPath, inGit); err != nil {
+		return fmt.Errorf("nothing was uninstalled; fix this and run it again: %w", err)
+	}
+
+	// The checks cannot foresee every failed write, so a step that fails does
+	// not stop the ones after it.
+	var errs []error
+
 	// 1. The skill. Only its own file and, if that leaves it empty, its
 	// directory: anything else a user put there stays.
-	skillPath := filepath.Join(root, ".claude", "skills", "katra", "SKILL.md")
 	switch err := os.Remove(skillPath); {
 	case err == nil:
 		_ = os.Remove(filepath.Dir(skillPath)) // fails, harmlessly, when not empty
@@ -231,14 +354,13 @@ func setupUninstall(wd string) error {
 	case os.IsNotExist(err):
 		fmt.Printf("· no skill at %s\n", rel(wd, skillPath))
 	default:
-		return fmt.Errorf("remove skill: %w", err)
+		errs = append(errs, fmt.Errorf("remove skill: %w", err))
 	}
 
 	// 2. katra's hooks in .claude/settings.json.
-	settingsPath := filepath.Join(root, ".claude", "settings.json")
 	switch n, err := removeKatraHooks(settingsPath); {
 	case err != nil:
-		return fmt.Errorf("settings.json: %w", err)
+		errs = append(errs, fmt.Errorf("settings.json: %w", err))
 	case n == 0:
 		fmt.Printf("· no katra hooks in %s\n", rel(wd, settingsPath))
 	default:
@@ -246,19 +368,25 @@ func setupUninstall(wd string) error {
 	}
 
 	// 3. The git post-commit auto-stamp block.
-	if p, err := s.UninstallHook(); err != nil {
-		fmt.Printf("  (git hook not changed: %v)\n", err)
+	if !inGit {
+		fmt.Printf("· not a git repository, no post-commit hook\n")
+	} else if p, err := s.UninstallHook(); err != nil {
+		errs = append(errs, fmt.Errorf("git hook: %w", err))
 	} else {
 		fmt.Printf("✓ git post-commit auto-stamp cleared → %s\n", rel(wd, p))
 	}
 
 	// 4. The hub registry entry.
 	if removed, err := core.Unregister(s.Dir); err != nil {
-		fmt.Printf("  (hub registry not changed: %v)\n", err)
+		errs = append(errs, fmt.Errorf("hub registry: %w", err))
 	} else if removed {
 		fmt.Printf("✓ removed from the katra hub registry\n")
 	} else {
 		fmt.Printf("· not in the katra hub registry\n")
+	}
+
+	if len(errs) > 0 {
+		return fmt.Errorf("uninstall is incomplete: %w", errors.Join(errs...))
 	}
 
 	fmt.Printf("\nKept %s — it is your log. `katra setup` reinstalls everything above.\n", rel(wd, s.Dir))
@@ -266,22 +394,14 @@ func setupUninstall(wd string) error {
 	return nil
 }
 
-// removeKatraHooks deletes katra-owned hook groups from a Claude Code
-// settings.json, keeping everything else, and reports how many it removed.
-// Event keys and the hooks object are dropped once empty; the file itself is
-// deleted only when nothing at all is left in it. A missing file is zero.
+// removeKatraHooks deletes katra's hooks from a Claude Code settings.json,
+// keeping everything else, and reports how many it removed. Event keys and the
+// hooks object are dropped once empty; the file itself is deleted only when
+// nothing at all is left in it. A missing file is zero.
 func removeKatraHooks(path string) (int, error) {
-	b, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return 0, nil
-	} else if err != nil {
+	settings, found, err := readSettings(path)
+	if err != nil || !found {
 		return 0, err
-	}
-	settings := map[string]any{}
-	if err := json.Unmarshal(b, &settings); err != nil {
-		// Unlike setup, which overwrites from scratch, uninstall must not
-		// clobber a file it cannot read.
-		return 0, fmt.Errorf("not valid JSON, left unchanged — remove the katra entries by hand: %w", err)
 	}
 	hooks, _ := settings["hooks"].(map[string]any)
 	removed := 0
@@ -290,14 +410,11 @@ func removeKatraHooks(path string) (int, error) {
 		if !ok {
 			continue
 		}
-		var kept []any
-		for _, g := range list {
-			if groupIsKatra(g) {
-				removed++
-			} else {
-				kept = append(kept, g)
-			}
+		kept, n := withoutKatraHooks(list)
+		if n == 0 {
+			continue
 		}
+		removed += n
 		if len(kept) == 0 {
 			delete(hooks, event)
 		} else {
@@ -317,5 +434,5 @@ func removeKatraHooks(path string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return removed, os.WriteFile(path, append(out, '\n'), 0o644)
+	return removed, writeFileAtomic(path, append(out, '\n'))
 }

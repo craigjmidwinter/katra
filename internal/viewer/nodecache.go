@@ -45,6 +45,10 @@ var hubNodes = &nodeCache{m: map[nodeCacheKey]nodeCacheEntry{}}
 // list returns s.ListNodes(kind), parsing only when the type's directory has
 // changed since the last call. Callers get their own copy of the slice, so
 // one handler sorting or appending cannot disturb another.
+//
+// The entries themselves are read-only. The copy is shallow: the slices and
+// maps inside each core.Entry are shared with the cache and with concurrent
+// requests, so a handler that needs to change one must copy it first.
 func (c *nodeCache) list(s *core.Store, kind string) ([]core.Entry, error) {
 	dir := s.DirForType(kind)
 	fp, err := dirFingerprint(dir)

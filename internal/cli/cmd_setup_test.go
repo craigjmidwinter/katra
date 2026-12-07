@@ -112,6 +112,87 @@ func TestRemoveKatraHooksLeavesInvalidJSONAlone(t *testing.T) {
 	}
 }
 
+// TestRemoveKatraHooksKeepsUserHooksThatMentionKatra: only the exact commands
+// setup writes are katra's, even inside a group the user added to.
+func TestRemoveKatraHooksKeepsUserHooksThatMentionKatra(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "settings.json")
+	src := `{"hooks":{"Stop":[
+		{"hooks":[{"type":"command","command":"~/katra-notes/sync.sh"}]},
+		{"hooks":[{"type":"command","command":"katra agent-hook stop"},{"type":"command","command":"katra list"}]},
+		{"hooks":[{"type":"command","command":"katra guard"}]}
+	]}}`
+	if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	n, err := removeKatraHooks(p)
+	if err != nil || n != 2 {
+		t.Fatalf("removeKatraHooks = %d, %v; want 2 hooks removed", n, err)
+	}
+	b, _ := os.ReadFile(p)
+	for _, mine := range []string{"~/katra-notes/sync.sh", "katra list"} {
+		if !strings.Contains(string(b), mine) {
+			t.Errorf("user hook %q lost:\n%s", mine, b)
+		}
+	}
+	for _, theirs := range []string{"agent-hook stop", "katra guard"} {
+		if strings.Contains(string(b), theirs) {
+			t.Errorf("katra hook %q kept:\n%s", theirs, b)
+		}
+	}
+}
+
+// TestSetupUninstallChecksBeforeActing: a step that cannot succeed fails the
+// run before the steps ahead of it have removed anything.
+func TestSetupUninstallChecksBeforeActing(t *testing.T) {
+	for name, breakIt := range map[string]func(t *testing.T, repo string){
+		"invalid settings.json": func(t *testing.T, repo string) {
+			if err := os.WriteFile(filepath.Join(repo, ".claude", "settings.json"), []byte("{"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"unreadable git hook": func(t *testing.T, repo string) {
+			p := filepath.Join(repo, ".git", "hooks", "post-commit")
+			if err := os.Remove(p); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(p, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"invalid registry": func(t *testing.T, _ string) {
+			if err := os.WriteFile(os.Getenv("KATRA_REGISTRY"), []byte("projects: {"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := t.TempDir()
+			if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
+				t.Skipf("git init: %v: %s", err, out)
+			}
+			t.Setenv("KATRA_REGISTRY", filepath.Join(t.TempDir(), "registry.yml"))
+			t.Setenv("KATRA_DIR", "")
+			t.Setenv("DEVLOG_DIR", "")
+			t.Chdir(repo)
+			run := func(args ...string) error {
+				cmd := setupCmd()
+				cmd.SetArgs(args)
+				return cmd.Execute()
+			}
+			if err := run(); err != nil {
+				t.Fatal(err)
+			}
+			breakIt(t, repo)
+			if err := run("--uninstall"); err == nil {
+				t.Fatal("want an error")
+			}
+			if _, err := os.Stat(filepath.Join(repo, ".claude", "skills", "katra", "SKILL.md")); err != nil {
+				t.Errorf("the skill was removed before the failing check: %v", err)
+			}
+		})
+	}
+}
+
 // TestRemoveKatraHooksDeletesFileLeftEmpty covers a settings.json that only
 // ever held katra's hooks: nothing of the user's remains, so the file goes.
 func TestRemoveKatraHooksDeletesFileLeftEmpty(t *testing.T) {

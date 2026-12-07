@@ -367,6 +367,19 @@ func (s *Store) InstallHook() (string, error) {
 	return hookPath, nil
 }
 
+// CheckHook reports whether the post-commit hook can be located and, if there
+// is one, read. It changes nothing.
+func (s *Store) CheckHook() error {
+	hookPath, err := s.hookPath()
+	if err != nil {
+		return err
+	}
+	if _, err := os.ReadFile(hookPath); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
 // UninstallHook removes the katra block from the post-commit hook.
 func (s *Store) UninstallHook() (string, error) {
 	hookPath, err := s.hookPath()
@@ -374,13 +387,14 @@ func (s *Store) UninstallHook() (string, error) {
 		return "", err
 	}
 	existing, err := os.ReadFile(hookPath)
-	if err != nil {
+	if os.IsNotExist(err) {
 		return hookPath, nil // nothing to do
+	} else if err != nil {
+		return hookPath, err
 	}
 	stripped := stripHookBlock(string(existing))
 	if strings.TrimSpace(stripped) == "#!/bin/sh" || strings.TrimSpace(stripped) == "" {
-		_ = os.Remove(hookPath)
-		return hookPath, nil
+		return hookPath, os.Remove(hookPath)
 	}
 	return hookPath, os.WriteFile(hookPath, []byte(stripped), 0o755)
 }
