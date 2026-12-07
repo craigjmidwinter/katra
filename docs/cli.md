@@ -386,6 +386,13 @@ These exist for the [hooks](agents) to call. You can run them by hand, and
 | `katra agent-hook <event>` | The Claude Code hook adapter. Not for humans. |
 | `katra guard` | Legacy PreToolUse guard, superseded by `agent-hook pre-commit`. |
 
+## Media kept elsewhere
+
+`serve`, `build`, `hub serve` and `hub install` take `--allow-external-media`,
+which permits a `media/` that links outside its katra directory. For the hub and
+`build --all` it applies to every registered katra. See
+[Configuration](configuration#media-kept-elsewhere).
+
 ## Across projects
 
 | Command | What it does |

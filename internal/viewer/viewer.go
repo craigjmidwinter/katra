@@ -257,8 +257,8 @@ func Build(s *core.Store, outDir string) error {
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		return nil // no media at all
-	case errors.Is(err, errMediaRoot):
-		fmt.Fprintf(os.Stderr, "katra: no media published: %s\n", mediaRefused)
+	case mediaRefused(err):
+		fmt.Fprintf(os.Stderr, "katra: no media published: %v\n", err)
 		return nil
 	case err != nil:
 		return err

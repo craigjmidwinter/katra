@@ -105,16 +105,23 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// mediaRefused is the one thing said about a media/ that may not be used. It
-// names the directory relative to the katra and nothing about where it leads.
-const mediaRefused = "media/ resolves outside the katra directory, so it is not used (see allowExternalMedia in config.yml)"
+// The reasons a media directory is not used. Each names it relative to the
+// katra and says nothing about where it leads.
+var (
+	errMediaOutside = errors.New("media/ resolves outside the katra directory, so it is not used (--allow-external-media permits it)")
+	errMediaState   = errors.New("media/ resolves into the katra's private .state/ directory, so it is not used")
+	errMediaHolds   = errors.New("media/ resolves to a directory that holds the katra itself, so it is not used")
+)
 
-var errMediaRoot = errors.New(mediaRefused)
+// mediaRefused reports whether err is one of those reasons.
+func mediaRefused(err error) bool {
+	return errors.Is(err, errMediaOutside) || errors.Is(err, errMediaState) || errors.Is(err, errMediaHolds)
+}
 
-// mediaRoot returns the resolved media directory, or errMediaRoot when it may
-// not be used. It must be a directory below the resolved katra directory, and
-// not the private .state/. With allowExternalMedia it may be elsewhere, but
-// never a directory that contains the katra, such as the repository or /.
+// mediaRoot returns the resolved media directory, or the reason it may not be
+// used. It must be a directory below the resolved katra directory and outside
+// the private .state/. With AllowExternalMedia it may be elsewhere, but never
+// the katra directory or one containing it, such as the repository or /.
 func mediaRoot(s *core.Store) (string, error) {
 	store, err := filepath.EvalSymlinks(s.Dir)
 	if err != nil {
@@ -124,16 +131,36 @@ func mediaRoot(s *core.Store) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if media != store && within(store, media) {
-		if within(filepath.Join(store, ".state"), media) {
-			return "", errMediaRoot
-		}
-		return media, nil
+	if isOrHolds(media, store) {
+		return "", errMediaHolds
 	}
-	if !s.Config.AllowExternalMedia || within(media, store) {
-		return "", errMediaRoot
+	if state := filepath.Join(store, ".state"); isOrHolds(state, media) {
+		return "", errMediaState
+	}
+	if !within(store, media) && !s.AllowExternalMedia {
+		return "", errMediaOutside
 	}
 	return media, nil
+}
+
+// isOrHolds reports whether dir is p or one of p's parents. It compares the
+// files themselves, so another spelling of a name on a case-insensitive disk
+// does not get past it.
+func isOrHolds(dir, p string) bool {
+	want, err := os.Stat(dir)
+	if err != nil {
+		return false
+	}
+	for {
+		if got, err := os.Stat(p); err == nil && os.SameFile(want, got) {
+			return true
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return false
+		}
+		p = parent
+	}
 }
 
 // within reports whether p is root or below it. Both must be clean paths.
@@ -146,8 +173,8 @@ func within(root, p string) bool {
 // through here, so no route can miss the sandbox.
 func serveMedia(w http.ResponseWriter, r *http.Request, s *core.Store, rel string) {
 	mediaDir, err := mediaRoot(s)
-	if errors.Is(err, errMediaRoot) {
-		http.Error(w, "forbidden: "+mediaRefused, http.StatusForbidden)
+	if mediaRefused(err) {
+		http.Error(w, "forbidden: "+err.Error(), http.StatusForbidden)
 		return
 	} else if err != nil {
 		http.NotFound(w, r)

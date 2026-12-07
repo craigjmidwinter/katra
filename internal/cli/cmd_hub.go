@@ -95,7 +95,12 @@ func hubPlistPath() (string, error) {
 // hubPlist renders the launchd agent plist that keeps `katra hub serve` running.
 // The paths are escaped as XML text: a home directory or install path holding
 // '&' or '<' would otherwise produce a plist launchd refuses to load.
-func hubPlist(binary string, port int, logPath string) string {
+// flags are the further arguments the agent passes to `hub serve`.
+func hubPlist(binary string, port int, logPath string, flags ...string) string {
+	extra := ""
+	for _, f := range flags {
+		extra += "\n    <string>" + html.EscapeString(f) + "</string>"
+	}
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -107,7 +112,7 @@ func hubPlist(binary string, port int, logPath string) string {
     <string>hub</string>
     <string>serve</string>
     <string>--port</string>
-    <string>%d</string>
+    <string>%d</string>%s
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
@@ -115,12 +120,12 @@ func hubPlist(binary string, port int, logPath string) string {
   <key>StandardErrorPath</key><string>%s</string>
 </dict>
 </plist>
-`, hubLaunchLabel, html.EscapeString(binary), port, html.EscapeString(logPath), html.EscapeString(logPath))
+`, hubLaunchLabel, html.EscapeString(binary), port, extra, html.EscapeString(logPath), html.EscapeString(logPath))
 }
 
 func hubInstallCmd() *cobra.Command {
 	var port int
-	var dryRun bool
+	var dryRun, externalMedia bool
 	cmd := &cobra.Command{
 		Use:   "install",
 		Short: "Install a launchd agent so the hub runs at login (macOS)",
@@ -132,7 +137,11 @@ func hubInstallCmd() *cobra.Command {
 			if runtime.GOOS != "darwin" && !dryRun {
 				return fmt.Errorf("hub install is only supported on macOS — `katra hub install --dry-run` previews it on any OS")
 			}
-			plan, err := planHubInstall(port)
+			var flags []string
+			if externalMedia {
+				flags = append(flags, "--"+externalMediaFlag)
+			}
+			plan, err := planHubInstall(port, flags...)
 			if err != nil {
 				return err
 			}
@@ -158,6 +167,7 @@ func hubInstallCmd() *cobra.Command {
 	}
 	cmd.Flags().IntVar(&port, "port", 4200, "port the agent serves on")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print what install would write and run, and change nothing")
+	cmd.Flags().BoolVar(&externalMedia, externalMediaFlag, false, "have the agent "+externalMediaUsage+", in every registered katra")
 	return cmd
 }
 
@@ -166,9 +176,10 @@ func hubInstallCmd() *cobra.Command {
 type hubInstallPlan struct {
 	binary, plistPath, logPath, plist string
 	port                              int
+	flags                             []string
 }
 
-func planHubInstall(port int) (hubInstallPlan, error) {
+func planHubInstall(port int, flags ...string) (hubInstallPlan, error) {
 	bin, err := os.Executable()
 	if err != nil {
 		return hubInstallPlan{}, err
@@ -183,8 +194,8 @@ func planHubInstall(port int) (hubInstallPlan, error) {
 	}
 	logPath := filepath.Join(home, "Library", "Logs", "katra-hub.log")
 	return hubInstallPlan{
-		binary: bin, plistPath: plistPath, logPath: logPath, port: port,
-		plist: hubPlist(bin, port, logPath),
+		binary: bin, plistPath: plistPath, logPath: logPath, port: port, flags: flags,
+		plist: hubPlist(bin, port, logPath, flags...),
 	}, nil
 }
 
@@ -198,7 +209,11 @@ func (p hubInstallPlan) preview(w io.Writer) {
 	fmt.Fprintf(w, "would write   %s %s\n", p.plistPath, note)
 	fmt.Fprintf(w, "would run     launchctl unload %s\n", p.plistPath)
 	fmt.Fprintf(w, "would run     launchctl load -w %s\n", p.plistPath)
-	fmt.Fprintf(w, "agent runs    %s hub serve --port %d (at login, kept alive)\n", p.binary, p.port)
+	extra := ""
+	for _, f := range p.flags {
+		extra += " " + f
+	}
+	fmt.Fprintf(w, "agent runs    %s hub serve --port %d%s (at login, kept alive)\n", p.binary, p.port, extra)
 	fmt.Fprintf(w, "logs to       %s\n\n", p.logPath)
 	fmt.Fprintf(w, "plist:\n%s", p.plist)
 }
@@ -268,6 +283,7 @@ func projectID(storeDir string, used map[string]bool) string {
 
 func hubServeCmd() *cobra.Command {
 	var port int
+	var externalMedia bool
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Serve every registered katra from one URL (LAN-reachable)",
@@ -281,10 +297,16 @@ func hubServeCmd() *cobra.Command {
 			}
 			// Pass the loader, not the snapshot: the hub re-reads the registry
 			// while it runs so katras created later show up on their own.
-			return viewer.ServeHub(hubProjects, port)
+			load := func() ([]viewer.HubProject, error) {
+				projects, err := hubProjects()
+				allowExternalMedia(projects, externalMedia)
+				return projects, err
+			}
+			return viewer.ServeHub(load, port)
 		},
 	}
 	cmd.Flags().IntVar(&port, "port", 4200, "port to serve on")
+	cmd.Flags().BoolVar(&externalMedia, externalMediaFlag, false, externalMediaUsage+", in every registered katra")
 	return cmd
 }
 

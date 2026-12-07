@@ -76,6 +76,7 @@ func listCmd() *cobra.Command {
 
 func serveCmd() *cobra.Command {
 	var port int
+	var externalMedia bool
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Serve the live, auto-reloading dev log on the LAN",
@@ -84,16 +85,18 @@ func serveCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			s.AllowExternalMedia = externalMedia
 			return viewer.Serve(s, port)
 		},
 	}
 	cmd.Flags().IntVar(&port, "port", 8080, "port to serve on")
+	cmd.Flags().BoolVar(&externalMedia, externalMediaFlag, false, externalMediaUsage)
 	return cmd
 }
 
 func buildCmd() *cobra.Command {
 	var out string
-	var all bool
+	var all, externalMedia bool
 	cmd := &cobra.Command{
 		Use:   "build",
 		Short: "Build a static site (index.html + data.json + media)",
@@ -106,6 +109,7 @@ func buildCmd() *cobra.Command {
 				if len(projects) == 0 {
 					return fmt.Errorf("no katras registered — run `katra init` in a repo first")
 				}
+				allowExternalMedia(projects, externalMedia)
 				if err := viewer.BuildHub(projects, out); err != nil {
 					return err
 				}
@@ -116,6 +120,7 @@ func buildCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			s.AllowExternalMedia = externalMedia
 			if err := viewer.Build(s, out); err != nil {
 				return err
 			}
@@ -125,7 +130,21 @@ func buildCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&out, "out", "dist", "output directory")
 	cmd.Flags().BoolVar(&all, "all", false, "build one aggregate site of every registered katra")
+	cmd.Flags().BoolVar(&externalMedia, externalMediaFlag, false, externalMediaUsage+" (with --all, in every registered katra)")
 	return cmd
+}
+
+const (
+	externalMediaFlag  = "allow-external-media"
+	externalMediaUsage = "use a media/ that links outside its katra directory"
+)
+
+// allowExternalMedia applies the flag to every project of a hub or an
+// aggregate build.
+func allowExternalMedia(projects []viewer.HubProject, allow bool) {
+	for _, p := range projects {
+		p.Store.AllowExternalMedia = allow
+	}
 }
 
 func truncate(s string, n int) string {

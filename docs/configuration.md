@@ -46,7 +46,6 @@ for `config.yml`, which is why an empty `katra/` is not one.
 | `commitPrefix` | string | `katra:` | Prefix for the hook's own stamp commits. |
 | `rawHTML` | `allow` or `sanitize` | `allow` | What happens to HTML written in markdown. See below. |
 | `requireOwner` | boolean | `false` | Refuse to create a task or epic without an `owner`. See below. |
-| `allowExternalMedia` | boolean | `false` | Use a `media/` that links outside the katra directory. See below. |
 | `memory.enabled` | boolean | `true` | Whether Claude Code memory is ingested at all. |
 | `memory.types` | list of strings | `[project]` | Which memory `metadata.type` values are admitted. |
 | `memory.sensitiveTerms` | list of strings | none | Extra strings that quarantine a memory on match, case-insensitive, layered on the built-in secret detectors. |
@@ -156,15 +155,21 @@ you are committing for the first time after enabling the hooks, check that
 
 `media/` may be a symlink, but by default only to somewhere inside the katra
 directory. Otherwise `serve` and `hub serve` answer media requests with 403 and
-`build` publishes no media. To keep media elsewhere on purpose:
+`build` publishes no media. There is no config key for this: a cloned katra
+carries its config, and must not be able to permit itself. To keep media
+elsewhere on purpose, type the flag:
 
-```yaml
-allowExternalMedia: true
+```bash
+katra serve --allow-external-media
+katra build --allow-external-media
+katra hub serve --allow-external-media     # every registered katra
+katra hub install --allow-external-media   # the login agent, likewise
 ```
 
-Even then, a `media/` that leads to a directory containing the katra is refused.
-`config.yml` is committed, so a katra you cloned can set this itself: check it,
-and where `media/` points, before serving or building someone else's katra.
+For the hub, and for `build --all`, the flag applies to **every** registered
+katra, including any you cloned and did not write. Check where each `media/`
+points before using it. Even with the flag, a `media/` that leads to the katra
+directory or one containing it, or into `.state/`, is refused.
 
 ## Raw HTML
 

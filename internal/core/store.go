@@ -12,6 +12,12 @@ import (
 type Store struct {
 	Dir    string // the katra directory (holds config.yml)
 	Config Config
+
+	// AllowExternalMedia lets serve, hub and build use a media/ that links
+	// outside Dir. Only the --allow-external-media flag sets it. It is never
+	// read from a file: a cloned katra carries its files, and must not be able
+	// to grant itself this.
+	AllowExternalMedia bool
 }
 
 // EntriesDir is where the per-entry markdown files live.

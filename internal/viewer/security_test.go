@@ -412,12 +412,12 @@ func TestMediaRootInsideTheStoreMayBeALink(t *testing.T) {
 	}
 }
 
-// TestExternalMediaNeedsTheOptIn: allowExternalMedia lets media live elsewhere,
+// TestExternalMediaNeedsTheOptIn: AllowExternalMedia lets media live elsewhere,
 // but never in a directory that contains the katra.
 func TestExternalMediaNeedsTheOptIn(t *testing.T) {
 	s := secStore(t)
 	linkMediaTo(t, s, outsideDir(t, s))
-	s.Config.AllowExternalMedia = true
+	s.AllowExternalMedia = true
 	bothServers(t, s, func(t *testing.T, h http.Handler, prefix string) {
 		if w := get(h, prefix+"media/secret.txt", nil); w.Code != http.StatusOK || w.Body.String() != "TOP-SECRET" {
 			t.Errorf("opted in: got %d %q", w.Code, w.Body.String())

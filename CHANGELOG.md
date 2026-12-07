@@ -13,8 +13,9 @@ first release, everything lands under `[Unreleased]`.
 
 - **`media/` must resolve inside the katra directory.** git carries symlinks, so
   a cloned katra whose `media/` pointed elsewhere served and published whatever
-  was there. Such a directory is now refused. Set `allowExternalMedia: true` in
-  `config.yml` to keep media elsewhere on purpose.
+  was there. Such a directory is now refused. To keep media elsewhere on purpose, pass
+  `--allow-external-media` to `serve`, `hub serve`, `hub install` or `build`;
+  nothing in the repository can grant it.
 - **Embeds run in an opaque origin.** The sandbox is now `allow-scripts
   allow-pointer-lock`, because `allow-same-origin` let an embed remove it. Under
   `serve` and `hub serve`, every `media/` response is sandboxed by header as

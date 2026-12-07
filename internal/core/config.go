@@ -60,12 +60,6 @@ type Config struct {
 	// without an owner. Off by default: making an optional key required is a
 	// breaking change (docs/format.md), so a katra opts in.
 	RequireOwner bool `yaml:"requireOwner,omitempty"`
-
-	// AllowExternalMedia lets serve, hub and build use a media/ that is a link
-	// to somewhere outside the katra directory. Off by default: git carries
-	// symlinks, so a cloned katra could otherwise publish whatever its media/
-	// points at. This file is committed too, so read it before trusting a clone.
-	AllowExternalMedia bool `yaml:"allowExternalMedia,omitempty"`
 }
 
 // SanitizeRawHTML reports whether raw HTML is stripped from rendered bodies.
