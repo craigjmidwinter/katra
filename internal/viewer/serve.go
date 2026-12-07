@@ -1,6 +1,7 @@
 package viewer
 
 import (
+	"context"
 	"crypto/sha1"
 	"fmt"
 	"net"
@@ -10,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/craigjmidwinter/katra/internal/core"
@@ -26,7 +28,11 @@ const reloadClient = `
 // entry or media file changes — no external watcher dependency.
 func Serve(s *core.Store, port int, lan bool) error {
 	hub := &reloadHub{clients: map[chan string]struct{}{}}
-	go watch(s.Dir, hub)
+	// The watcher ends with the server.
+	ctx, cancel := context.WithCancel(context.Background())
+	var loops sync.WaitGroup
+	defer func() { cancel(); loops.Wait() }()
+	startLoop(&loops, func() { watch(ctx, s.Dir, hub) })
 
 	ln, err := listen(port, lan)
 	if err != nil {
@@ -200,7 +206,21 @@ func (h *reloadHub) broadcast(msg string) {
 }
 
 // watch polls the katra dir's mtimes and broadcasts a reload on any change.
-func watch(dir string, hub *reloadHub) {
+// runningLoops counts the background loops still going, for tests.
+var runningLoops atomic.Int32
+
+// startLoop runs a background loop that loops can wait for.
+func startLoop(loops *sync.WaitGroup, loop func()) {
+	loops.Add(1)
+	runningLoops.Add(1)
+	go func() {
+		defer loops.Done()
+		defer runningLoops.Add(-1)
+		loop()
+	}()
+}
+
+func watch(ctx context.Context, dir string, hub *reloadHub) {
 	last := ""
 	for {
 		sig := snapshot(dir)
@@ -208,7 +228,11 @@ func watch(dir string, hub *reloadHub) {
 			hub.broadcast("reload")
 		}
 		last = sig
-		time.Sleep(500 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(500 * time.Millisecond):
+		}
 	}
 }
 

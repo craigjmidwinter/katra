@@ -156,3 +156,20 @@ func TestEmbedSrcMustBeRelative(t *testing.T) {
 		}
 	}
 }
+
+// TestEmbedSrcWithABackslashIsRefused is P1: a browser reads a backslash as a
+// slash, so `\\host\x` would name another host.
+func TestEmbedSrcWithABackslashIsRefused(t *testing.T) {
+	for _, src := range []string{`\\evil.example\x`, `media\x.html`} {
+		if relativeSrc(src) {
+			t.Errorf("relativeSrc(%q) = true", src)
+		}
+		out, err := RenderMarkdown("```embed\nsrc: '" + src + "'\n```\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out, "<iframe") {
+			t.Errorf("%q was framed:\n%s", src, out)
+		}
+	}
+}

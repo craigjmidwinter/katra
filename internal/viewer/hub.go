@@ -1,6 +1,7 @@
 package viewer
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -72,6 +73,11 @@ type hubSet struct {
 	load     func() ([]HubProject, error)
 	hub      *reloadHub
 	watching map[string]bool
+
+	// ctx ends the watchers, and loops waits for them. A set with no ctx is
+	// never stopped.
+	ctx   context.Context
+	loops sync.WaitGroup
 }
 
 // snapshot returns the current project set. The slice is not copied — handlers
@@ -116,8 +122,12 @@ func (h *hubSet) refresh() bool {
 	}
 	h.mu.Unlock()
 
+	ctx := h.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	for _, dir := range fresh {
-		go watch(dir, h.hub)
+		startLoop(&h.loops, func() { watch(ctx, dir, h.hub) })
 	}
 	return changed
 }
@@ -139,18 +149,28 @@ func ServeHub(load func() ([]HubProject, error), port int, lan bool) error {
 		watching: map[string]bool{},
 	}
 	hub := set.hub
+	ctx, cancel := context.WithCancel(context.Background())
+	set.ctx = ctx
+	defer func() { cancel(); set.loops.Wait() }()
 	set.refresh()
 	projects, _ := set.snapshot()
 
 	// Pick up katras registered after the daemon started, and nudge open tabs
 	// when the roster itself changes (not just a store's contents).
-	go func() {
-		for range time.Tick(hubRefreshInterval) {
-			if set.refresh() {
-				hub.broadcast("reload")
+	startLoop(&set.loops, func() {
+		tick := time.NewTicker(hubRefreshInterval)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if set.refresh() {
+					hub.broadcast("reload")
+				}
 			}
 		}
-	}()
+	})
 
 	ln, err := listen(port, lan)
 	if err != nil {
