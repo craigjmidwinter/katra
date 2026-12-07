@@ -11,6 +11,8 @@ first release, everything lands under `[Unreleased]`.
 
 ### Security
 
+- **An embed's `src` must be a relative path.** Anything else renders as a
+  placeholder. The page policy already blocked external frames.
 - **Every media path that leads outside `media/` gets the same 403,** whether or
   not the target exists, including one swapped in while the request is served.
 - **Server errors no longer send their detail to the client.** The message could

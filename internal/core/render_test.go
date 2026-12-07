@@ -125,3 +125,34 @@ func TestSanitizeRawHTMLFailsClosed(t *testing.T) {
 		}
 	}
 }
+
+// TestEmbedSrcMustBeRelative is N2: anything but a relative path becomes a
+// visible placeholder, with no frame and without repeating the src.
+func TestEmbedSrcMustBeRelative(t *testing.T) {
+	render := func(src string) string {
+		t.Helper()
+		out, err := RenderMarkdown("```embed\nsrc: '" + src + "'\n```\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	for _, src := range []string{
+		"https://evil.example/x", "HTTP://evil.example", "//evil.example/x", "/p/other/",
+		`\\evil.example\x`, `/\evil.example`, "javascript:alert(1)", "data:text/html,x",
+		" https://evil.example", "ht\ttps://evil.example",
+	} {
+		out := render(src)
+		if strings.Contains(out, "<iframe") || !strings.Contains(out, "dl-embed-refused") {
+			t.Errorf("%q was not refused:\n%s", src, out)
+		}
+		if strings.Contains(out, "evil.example") {
+			t.Errorf("%q: the placeholder repeats the src:\n%s", src, out)
+		}
+	}
+	for _, src := range []string{"media/x.html", "./media/x.html", "media/a%20b.html?v=1#top", "media/a:b.html"} {
+		if out := render(src); !strings.Contains(out, "<iframe") {
+			t.Errorf("%q was refused:\n%s", src, out)
+		}
+	}
+}

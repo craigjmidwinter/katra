@@ -125,7 +125,7 @@ caption: Frame time vs district count, Quest 3 vs Editor
 
 | Key | Required | Notes |
 | --- | --- | --- |
-| `src` | yes | Usually an `.html` file in `media/`. |
+| `src` | yes | A relative path, usually an `.html` file in `media/`. Anything with a scheme, a host or a leading `/` shows a placeholder instead. |
 | `height` | no | Pixels. Defaults to `480`. |
 | `caption` | no | |
 
