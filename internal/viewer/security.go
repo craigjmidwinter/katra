@@ -3,8 +3,11 @@ package viewer
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
+	"io/fs"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -112,9 +115,21 @@ func serveMedia(w http.ResponseWriter, r *http.Request, mediaDir, rel string) {
 		http.Error(w, "media cannot run as viewer-origin script — load it from inside an embed", http.StatusForbidden)
 		return
 	}
+	// The check above is on the requested name, and a symlink inside media/
+	// can point anywhere. Everything below reads through root. A refusal says
+	// nothing about where the link led.
+	root, name, err := openMedia(mediaDir, p)
+	if errors.Is(err, errOutsideMedia) {
+		http.Error(w, "forbidden: media link points outside media/", http.StatusForbidden)
+		return
+	} else if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer root.Close()
 	h := w.Header()
 	h.Set("Cache-Control", "no-cache")
-	h.Set("Content-Security-Policy", MediaPolicy(htmlToServe(p)))
+	h.Set("Content-Security-Policy", MediaPolicy(htmlToServe(root.FS(), name)))
 	// A sandboxed embed's origin is opaque and serialises as "null". Answering
 	// only that stops a plain cross-site fetch, but it is not a boundary: any
 	// site can sandbox a frame of its own and send the same Origin. Treat media
@@ -124,7 +139,65 @@ func serveMedia(w http.ResponseWriter, r *http.Request, mediaDir, rel string) {
 	if r.Header.Get("Origin") == "null" {
 		h.Set("Access-Control-Allow-Origin", "null")
 	}
-	http.ServeFile(w, r, p)
+	http.ServeFileFS(w, r, root.FS(), name)
+}
+
+var errOutsideMedia = errors.New("resolves outside the media directory")
+
+// resolveInside follows every symlink in p and returns what would be opened,
+// or errOutsideMedia when that is not under root. root must already be
+// resolved, so that a media directory which is itself a link compares like with
+// like.
+func resolveInside(root, p string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(root, resolved)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", errOutsideMedia
+	}
+	return resolved, nil
+}
+
+// openMedia resolves the media path p and returns the media directory opened as
+// an os.Root, with the resolved name inside it. Resolving decides what is
+// allowed, so that links staying inside media/ work; the Root enforces it at
+// every open, so a link swapped in after the check still cannot lead out. The
+// caller closes the Root.
+func openMedia(mediaDir, p string) (*os.Root, string, error) {
+	dir, err := filepath.EvalSymlinks(mediaDir)
+	if err != nil {
+		return nil, "", err
+	}
+	resolved, err := resolveInside(dir, p)
+	if err != nil {
+		return nil, "", err
+	}
+	fi, err := os.Stat(resolved)
+	if err != nil {
+		return nil, "", err
+	}
+	if fi.IsDir() {
+		// A directory serves its index.html, which may be a link of its own.
+		_, err := resolveInside(dir, filepath.Join(resolved, "index.html"))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, "", err
+		}
+	}
+	rel, err := filepath.Rel(dir, resolved)
+	if err != nil {
+		return nil, "", err
+	}
+	name := filepath.ToSlash(rel)
+	if name == "." {
+		name = "/" // ServeFileFS finds the top index.html from this, not from "."
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, "", err
+	}
+	return root, name, nil
 }
 
 // runsOnViewerOrigin spots a media file being loaded as code by a page on the
@@ -142,16 +215,20 @@ func runsOnViewerOrigin(r *http.Request) bool {
 	return false
 }
 
-// htmlToServe returns the HTML behind a media path, or nil for anything else. A
-// directory is what its index.html serves as. Files that http.ServeFile would
+// htmlToServe returns the HTML behind a media name, or nil for anything else. A
+// directory is what its index.html serves as. Files that http.ServeFileFS would
 // sniff as HTML get no hashes and so run no inline script.
-func htmlToServe(p string) []byte {
-	if fi, err := os.Stat(p); err == nil && fi.IsDir() {
-		p = filepath.Join(p, "index.html")
+func htmlToServe(fsys fs.FS, name string) []byte {
+	name = strings.TrimPrefix(name, "/")
+	if name == "" {
+		name = "."
 	}
-	switch strings.ToLower(filepath.Ext(p)) {
+	if fi, err := fs.Stat(fsys, name); err == nil && fi.IsDir() {
+		name = path.Join(name, "index.html")
+	}
+	switch strings.ToLower(path.Ext(name)) {
 	case ".html", ".htm":
-		b, err := os.ReadFile(p)
+		b, err := fs.ReadFile(fsys, name)
 		if err != nil {
 			return nil
 		}

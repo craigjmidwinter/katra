@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"os"
@@ -266,25 +267,66 @@ func copyTree(src, dst string) error {
 	if !info.IsDir() {
 		return nil
 	}
-	return filepath.Walk(src, func(path string, fi os.FileInfo, err error) error {
+	root, err := filepath.EvalSymlinks(src)
+	if err != nil {
+		return err
+	}
+	media, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer media.Close()
+	// open holds the resolved directories on the way down, so that a link back
+	// to one of them ends there instead of recursing for ever.
+	open := map[string]bool{}
+	var walk func(dir, rel string) error
+	walk = func(dir, rel string) error {
+		if open[dir] {
+			return nil
+		}
+		open[dir] = true
+		defer delete(open, dir)
+		if err := os.MkdirAll(filepath.Join(dst, rel), 0o755); err != nil {
+			return err
+		}
+		ents, err := os.ReadDir(dir)
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(src, path)
-		if err != nil {
-			return err
+		for _, de := range ents {
+			name := filepath.Join(rel, de.Name())
+			// A build is published, so a link is followed only while it stays
+			// inside media/: the servers' rule, applied to the copy.
+			from, err := resolveInside(root, filepath.Join(dir, de.Name()))
+			if errors.Is(err, errOutsideMedia) || errors.Is(err, os.ErrNotExist) {
+				fmt.Fprintf(os.Stderr, "katra: not published: media/%s is a link that leaves media/ or leads nowhere\n", filepath.ToSlash(name))
+				continue
+			} else if err != nil {
+				return err
+			}
+			fi, err := os.Stat(from)
+			if err != nil {
+				return err
+			}
+			if fi.IsDir() {
+				if err := walk(from, name); err != nil {
+					return err
+				}
+				continue
+			}
+			inRoot, err := filepath.Rel(root, from)
+			if err != nil {
+				return err
+			}
+			b, err := media.ReadFile(inRoot)
+			if err != nil {
+				return err
+			}
+			if err := os.WriteFile(filepath.Join(dst, name), b, 0o644); err != nil {
+				return err
+			}
 		}
-		target := filepath.Join(dst, rel)
-		if fi.IsDir() {
-			return os.MkdirAll(target, 0o755)
-		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-		return os.WriteFile(target, b, 0o644)
-	})
+		return nil
+	}
+	return walk(root, "")
 }

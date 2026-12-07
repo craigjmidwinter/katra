@@ -267,3 +267,117 @@ func TestViewerNeverReachesAcrossTheFrame(t *testing.T) {
 		}
 	}
 }
+
+// plantLinks adds symlinks under dir, given as link name to target.
+func plantLinks(t *testing.T, dir string, links map[string]string) {
+	t.Helper()
+	for link, target := range links {
+		if err := os.Symlink(target, filepath.Join(dir, filepath.FromSlash(link))); err != nil {
+			t.Skipf("symlink: %v", err)
+		}
+	}
+}
+
+// linkedMedia is a media directory with links that leave it (a file, a
+// directory, a directory's index.html) and links that stay inside. It returns
+// the directory outside that the leaving links point at.
+func linkedMedia(t *testing.T, s *core.Store) string {
+	t.Helper()
+	writeMedia(t, s, "real.txt", "inside")
+	writeMedia(t, s, "sub/deep.txt", "deep")
+	writeMedia(t, s, "page/other.txt", "x")
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(secret, []byte("TOP-SECRET"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plantLinks(t, s.MediaDir(), map[string]string{
+		"leak.txt":        secret,
+		"leakdir":         outside,
+		"page/index.html": secret,
+		"alias.txt":       "real.txt",
+		"subalias":        "sub",
+		"sub/loop":        "..",
+	})
+	return outside
+}
+
+// checkLinkedMedia asks both servers for every kind of link.
+func checkLinkedMedia(t *testing.T, s *core.Store, outside string) {
+	t.Helper()
+	bothServers(t, s, func(t *testing.T, h http.Handler, prefix string) {
+		for _, path := range []string{"leak.txt", "leakdir/secret.txt", "leakdir/", "page/"} {
+			w := get(h, prefix+"media/"+path, nil)
+			body := w.Body.String()
+			if w.Code != http.StatusForbidden || strings.Contains(body, "TOP-SECRET") {
+				t.Errorf("%s: got %d %q, want 403", path, w.Code, body)
+			}
+			if strings.Contains(body, outside) || strings.Contains(w.Header().Get("Location"), outside) {
+				t.Errorf("%s: the refusal echoes the resolved path: %q", path, body)
+			}
+		}
+		for path, want := range map[string]string{"alias.txt": "inside", "subalias/deep.txt": "deep"} {
+			if w := get(h, prefix+"media/"+path, nil); w.Code != http.StatusOK || w.Body.String() != want {
+				t.Errorf("%s, a link inside media/: got %d %q", path, w.Code, w.Body.String())
+			}
+		}
+	})
+}
+
+// TestMediaRefusesSymlinksOutOfMedia is N3: a link inside media/ must not serve
+// a file outside it, and a link that stays inside still works.
+func TestMediaRefusesSymlinksOutOfMedia(t *testing.T) {
+	s := secStore(t)
+	checkLinkedMedia(t, s, linkedMedia(t, s))
+}
+
+// TestMediaRootMayItselfBeALink: the root is resolved before comparing, so a
+// linked media directory serves its own files and still refuses what leaves it.
+func TestMediaRootMayItselfBeALink(t *testing.T) {
+	s := secStore(t)
+	elsewhere := t.TempDir()
+	if err := os.RemoveAll(s.MediaDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, s.MediaDir()); err != nil {
+		t.Skipf("symlink: %v", err)
+	}
+	checkLinkedMedia(t, s, linkedMedia(t, s))
+
+	out := t.TempDir()
+	if err := Build(s, out); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(out, "media", "real.txt")); err != nil || string(b) != "inside" {
+		t.Errorf("build with a linked media root: %q, %v", b, err)
+	}
+}
+
+// TestStaticBuildPublishesNoLinkTargetOutsideMedia: a build is what gets
+// published, so it follows the servers' rule.
+func TestStaticBuildPublishesNoLinkTargetOutsideMedia(t *testing.T) {
+	s := secStore(t)
+	linkedMedia(t, s)
+	out := t.TempDir()
+	if err := Build(s, out); err != nil {
+		t.Fatal(err)
+	}
+	err := filepath.Walk(out, func(path string, fi os.FileInfo, err error) error {
+		if err != nil || fi.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if strings.Contains(string(b), "TOP-SECRET") {
+			t.Errorf("published a file from outside media/: %s", path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{"real.txt": "inside", "alias.txt": "inside", "subalias/deep.txt": "deep"} {
+		if b, err := os.ReadFile(filepath.Join(out, "media", filepath.FromSlash(path))); err != nil || string(b) != want {
+			t.Errorf("media/%s: %q, %v", path, b, err)
+		}
+	}
+}

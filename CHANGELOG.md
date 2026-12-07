@@ -30,6 +30,9 @@ first release, everything lands under `[Unreleased]`.
   stops, names the file and writes nothing.
 - **`katra setup` no longer replaces a dangling `settings.json` symlink** with a
   regular file. It reports the link and leaves it.
+- **A symlink can no longer take a file from outside `media/` into view.**
+  `serve` and `hub serve` refuse a media path that resolves outside the media
+  directory, and `build` does not copy such a link's target.
 - **`katra setup` and `setup --uninstall` leave your own hooks alone.** Only the
   exact commands setup writes count as katra's, not any command that mentions
   katra. `settings.json` is replaced by a rename, not rewritten in place.
