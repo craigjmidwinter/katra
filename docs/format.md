@@ -100,13 +100,15 @@ summary: tuned the magnus model
 
 | Key | Applies to | Values |
 | --- | --- | --- |
-| `status` | task | `todo`, `specced`, `doing`, `done`, `cut` |
+| `status` | task | `todo`, `specced`, `doing`, `blocked`, `waiting_on_owner`, `done`, `cut`. `blocked` needs a non-empty `blocked_by`, and `waiting_on_owner` an `owner`. Both count as not started in an epic's rollup. |
 | `status` | epic | `planned`, `active`, `done`, `cut` |
 | `status` | decision | `proposed`, `accepted`, `superseded`, `deprecated` |
 | `spec` | task | Reference to the committed spec artifact. Resolved as a node slug in the katra first, otherwise a path relative to the **repository root** (not the katra directory). Legal in any status; setting it never moves a status backwards. |
-| `effort` | task | `S`, `M`, `L` |
+| `effort` | task | `XS`, `S`, `M`, `L`, `XL`. The CLI and MCP accept any case and write uppercase, and refuse anything else. |
 | `horizon` | task | `now`, `next`, `later` |
 | `epic` | task | Parent epic slug. |
+| `owner` | task, epic | Who answers for it: a person, a role, an agent. Opaque; katra stores it and never resolves it. Not the author, which git records. |
+| `blocked_by` | task, epic | What it waits on. Each item is a node slug, or free text for a blocker outside the katra (a decision someone else owes, say). |
 | `entry` | task, decision | The entry slug that recorded or occasioned it. |
 | `supersedes` | decision | Slugs this decision replaces. |
 | `superseded-by` | decision | The mirror of the above. |
@@ -171,6 +173,17 @@ katra itself:
 - **An unknown frontmatter key is ignored, never an error.** Adding an optional
   key is a safe change. A consumer older than `spec` ignores it and shows the
   task with no reference at all — only the prose written from it is lost.
+  Ignored is not erased: when katra rewrites a node (a status change, a
+  stamp), it writes every key it does not know back with its value, after the
+  ones it does. The values are re-encoded, not copied: comments are dropped,
+  anchors are expanded, flow lists become block lists, and a scalar may change
+  spelling (`0755` becomes `493`, `1.10` becomes `1.1`). Quote a value whose
+  spelling matters.
+- **A value of the wrong shape degrades, too.** `blocked_by: other-task` reads
+  as a one-item list. A shape katra cannot hold at all (a list under `owner`)
+  leaves that field empty; the node still lists and renders, `katra doctor`
+  reports it, and katra refuses to rewrite that file until it is fixed by
+  hand, because rewriting would erase the value.
 - **A new status value degrades silently, the same way.** A consumer older
   than `specced` finds it outside every switch it wrote; it must fall into
   whatever default bucket it already has (a `specced` task rendering as

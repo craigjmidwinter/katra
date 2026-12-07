@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/craigjmidwinter/katra/internal/core"
@@ -263,5 +264,115 @@ func TestTaskNewWithSpecFlag(t *testing.T) {
 	}
 	if node.FM.Spec != "docs/design/foo.md" {
 		t.Errorf("Spec = %q, want docs/design/foo.md", node.FM.Spec)
+	}
+}
+
+// TestTaskNewEffort: `task new --effort` stores the canonical spelling and
+// refuses an off-scale value with an error that names the scale, writing
+// nothing.
+func TestTaskNewEffort(t *testing.T) {
+	s, err := core.InitStore(t.TempDir(), "Effort")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runNodeCmd(t, s.Dir, "task", "new", "Tiny", "--effort", "xs"); err != nil {
+		t.Fatalf("task new --effort xs: %v", err)
+	}
+	if n, err := s.GetNode("tiny"); err != nil || n.FM.Effort != "XS" {
+		t.Fatalf("effort = %q (%v), want XS", n.FM.Effort, err)
+	}
+	_, err = runNodeCmd(t, s.Dir, "task", "new", "Vast", "--effort", "XXL")
+	if err == nil || !bytes.Contains([]byte(err.Error()), []byte("XS|S|M|L|XL")) {
+		t.Fatalf("want a refusal naming the scale, got %v", err)
+	}
+	if _, err := s.GetNode("vast"); err == nil {
+		t.Error("refused task was created anyway")
+	}
+}
+
+// TestTaskBlockUnblockWaitCommands drives the three commands end to end and
+// checks that a refused change (blocked with no --by, waiting with no owner)
+// writes nothing.
+func TestTaskBlockUnblockWaitCommands(t *testing.T) {
+	s, err := core.InitStore(t.TempDir(), "Block")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runNodeCmd(t, s.Dir, "task", "new", "Stuck"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runNodeCmd(t, s.Dir, "task", "block", "stuck"); err == nil {
+		t.Fatal("block without --by accepted")
+	}
+	out, err := runNodeCmd(t, s.Dir, "task", "block", "stuck", "--by", "other-task", "--by", "a decision, with a comma")
+	if err != nil {
+		t.Fatalf("block: %v", err)
+	}
+	n, _ := s.GetNode("stuck")
+	if n.FM.Status != "blocked" || len(n.FM.BlockedBy) != 2 || n.FM.BlockedBy[1] != "a decision, with a comma" {
+		t.Fatalf("after block: %q %q (out %q)", n.FM.Status, n.FM.BlockedBy, out)
+	}
+	if _, err := runNodeCmd(t, s.Dir, "task", "unblock", "stuck"); err != nil {
+		t.Fatalf("unblock: %v", err)
+	}
+	if n, _ := s.GetNode("stuck"); n.FM.Status != "todo" || len(n.FM.BlockedBy) != 0 {
+		t.Fatalf("after unblock: %q %q", n.FM.Status, n.FM.BlockedBy)
+	}
+	if _, err := runNodeCmd(t, s.Dir, "task", "wait", "stuck"); err == nil {
+		t.Fatal("wait without an owner accepted")
+	}
+	if n, _ := s.GetNode("stuck"); n.FM.Status != "todo" {
+		t.Fatalf("refused wait still wrote status %q", n.FM.Status)
+	}
+	if _, err := runNodeCmd(t, s.Dir, "task", "wait", "stuck", "--owner", "craig"); err != nil {
+		t.Fatalf("wait --owner: %v", err)
+	}
+	if n, _ := s.GetNode("stuck"); n.FM.Status != "waiting_on_owner" || n.FM.Owner != "craig" {
+		t.Fatalf("after wait: %q owner %q", n.FM.Status, n.FM.Owner)
+	}
+}
+
+// TestMigrateInterimTagsDryRunThenWrite: the default run changes no file, the
+// --write run applies, and the next dry run has nothing to do.
+func TestMigrateInterimTagsDryRunThenWrite(t *testing.T) {
+	s, err := core.InitStore(t.TempDir(), "Migrate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.NewNode("task", core.Frontmatter{Title: "Tagged", Status: "todo", Tags: []string{"owner:daisy", "keep"}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(n.Path)
+	root := func(args ...string) (string, error) {
+		t.Helper()
+		t.Setenv("DEVLOG_DIR", s.Dir)
+		cmd := migrateCmd()
+		cmd.SetArgs(args)
+		r, w, _ := os.Pipe()
+		orig := os.Stdout
+		os.Stdout = w
+		err := cmd.Execute()
+		_ = w.Close()
+		os.Stdout = orig
+		var buf bytes.Buffer
+		_, _ = io.Copy(&buf, r)
+		return buf.String(), err
+	}
+	out, err := root("interim-tags")
+	if err != nil || !strings.Contains(out, "1 node(s) would change") {
+		t.Fatalf("dry run: %v\n%s", err, out)
+	}
+	if after, _ := os.ReadFile(n.Path); string(after) != string(before) {
+		t.Fatal("dry run changed the file")
+	}
+	if _, err := root("interim-tags", "--write"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetNode("tagged"); got.FM.Owner != "daisy" || strings.Join(got.FM.Tags, ",") != "keep" {
+		t.Fatalf("after write: owner %q tags %v", got.FM.Owner, got.FM.Tags)
+	}
+	if out, _ := root("interim-tags"); !strings.Contains(out, "0 node(s) would change") {
+		t.Errorf("not idempotent:\n%s", out)
 	}
 }

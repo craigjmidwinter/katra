@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -50,10 +51,12 @@ func TestServerToolInventory(t *testing.T) {
 		"katra_new",
 		"katra_nodes",
 		"katra_stamp",
+		"katra_task_block",
 		"katra_task_list",
 		"katra_task_new",
 		"katra_task_set_status",
 		"katra_task_spec",
+		"katra_task_unblock",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("tool inventory:\n got %v\nwant %v", got, want)
@@ -209,5 +212,81 @@ func TestToNodeRowIncludesSpec(t *testing.T) {
 	row := toNodeRow(e)
 	if row.Spec != "docs/design/foo.md" {
 		t.Errorf("Spec = %q, want docs/design/foo.md", row.Spec)
+	}
+}
+
+// TestHandleTaskNewEffort: the MCP writer normalizes case and refuses an
+// effort off the scale without creating the task.
+func TestHandleTaskNewEffort(t *testing.T) {
+	s := newTestStore(t)
+	res, err := handleTaskNew(context.Background(), callReq(map[string]any{"title": "Sized", "effort": "xl"}))
+	if err != nil || res.IsError {
+		t.Fatalf("handleTaskNew: %v %+v", err, res)
+	}
+	if n, err := s.GetNode("sized"); err != nil || n.FM.Effort != "XL" {
+		t.Fatalf("effort stored as %q (%v), want XL", n.FM.Effort, err)
+	}
+	res, err = handleTaskNew(context.Background(), callReq(map[string]any{"title": "Huge", "effort": "XXL"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.IsError || !strings.Contains(resultText(t, res), "XS|S|M|L|XL") {
+		t.Fatalf("want a refusal naming the scale, got %+v", res)
+	}
+	if _, err := s.GetNode("huge"); err == nil {
+		t.Error("refused task was created anyway")
+	}
+}
+
+// TestHandleTaskBlockAndSetStatus: the MCP block tool records blockers, and
+// set_status refuses a bare blocked and an off-type status.
+func TestHandleTaskBlockAndSetStatus(t *testing.T) {
+	s := newTestStore(t)
+	if _, err := s.NewNode("task", core.Frontmatter{Title: "Held", Status: "todo"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range []string{"blocked", "wip"} {
+		res, err := handleTaskSetStatus(context.Background(), callReq(map[string]any{"slug": "held", "status": st}))
+		if err != nil || !res.IsError {
+			t.Errorf("set_status %q: want a refusal, got %+v %v", st, res, err)
+		}
+	}
+	res, err := handleTaskBlock(context.Background(), callReq(map[string]any{"slug": "held", "by": "a, b"}))
+	if err != nil || res.IsError {
+		t.Fatalf("block: %+v %v", res, err)
+	}
+	if n, _ := s.GetNode("held"); n.FM.Status != "blocked" || strings.Join(n.FM.BlockedBy, "|") != "a|b" {
+		t.Fatalf("after block: %q %q", n.FM.Status, n.FM.BlockedBy)
+	}
+	res, err = handleTaskUnblock(context.Background(), callReq(map[string]any{"slug": "held"}))
+	if err != nil || res.IsError {
+		t.Fatalf("unblock: %+v %v", res, err)
+	}
+	if n, _ := s.GetNode("held"); n.FM.Status != "todo" {
+		t.Fatalf("after unblock: %q", n.FM.Status)
+	}
+}
+
+// TestHandleNewOwner: task_new and epic_new store an owner, and refuse to
+// create without one when the katra sets requireOwner.
+func TestHandleNewOwner(t *testing.T) {
+	s := newTestStore(t)
+	res, err := handleTaskNew(context.Background(), callReq(map[string]any{"title": "Owned", "owner": "me"}))
+	if err != nil || res.IsError {
+		t.Fatalf("task_new: %+v %v", res, err)
+	}
+	if n, _ := s.GetNode("owned"); n.FM.Owner != "me" {
+		t.Fatalf("owner = %q", n.FM.Owner)
+	}
+	cfg := filepath.Join(s.Dir, core.ConfigFile)
+	b, _ := os.ReadFile(cfg)
+	if err := os.WriteFile(cfg, append(b, []byte("requireOwner: true\n")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error){handleTaskNew, handleEpicNew} {
+		res, err := h(context.Background(), callReq(map[string]any{"title": "Orphan"}))
+		if err != nil || !res.IsError || !strings.Contains(resultText(t, res), "requireOwner") {
+			t.Errorf("want a requireOwner refusal, got %+v %v", res, err)
+		}
 	}
 }

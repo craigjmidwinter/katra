@@ -20,8 +20,58 @@ first release, everything lands under `[Unreleased]`.
   blocked. This changes existing content: see
   [the migration note](docs/components.md#migrating-to-the-opaque-origin-sandbox).
 
+### Fixed
+
+- **One hand-written value of the wrong shape no longer makes the whole store
+  unreadable.** `blocked_by: other-task` reads as a one-item list; a shape
+  katra cannot hold (a list under `owner`) leaves that field empty, is
+  reported by `doctor`, and stops katra rewriting the file rather than
+  erasing the value. Reported in review before release.
+- **`katra migrate interim-tags` skips a node with values it cannot read**
+  and lists it, where a matching tag could overwrite a hand-written list or map.
+  Reported in review before release.
+- **`katra migrate interim-tags` no longer writes an unreadable file** when
+  the key it fills was present but empty (`owner:`), and checks every file
+  reads back as planned before replacing it.
+- **Saving a node no longer erases frontmatter keys katra does not know.** A
+  status change or stamp re-wrote the file from katra's own fields, so a key
+  added by another tool, or by a newer katra, vanished the first time an older
+  one touched the file. Unknown keys now round-trip with their values.
+
 ### Added
 
+- **`katra migrate interim-tags [--write]`** moves `owner:`, `blocked-by:` and
+  `size:` tags into `owner`, `blocked_by` and `effort`. It is a dry run by
+  default, edits only the migrated lines, and is idempotent. Conflicts are
+  reported and left as tags.
+- **`--owner` on `task new` and `epic new`** (and `owner` on the MCP
+  creation tools), plus **`requireOwner`** in `config.yml`, off by default,
+  which refuses to create a task or epic without one. The viewer's board shows
+  a task's owner.
+- **`katra doctor` checks the initiative model**, as warnings only: values no
+  writer would produce, blockers that name no node or are all finished, and
+  owner gaps once a katra uses owners.
+- **Tasks can be `blocked` or `waiting_on_owner`.** `katra task block <slug>
+  --by …` records what a task waits on (node slugs or free text), `task wait
+  --owner` marks it waiting on a person, and `task unblock` returns it to
+  `todo` or `specced`. The MCP server gains `katra_task_block` and
+  `katra_task_unblock`. The board, in the viewer and the hub, has a Blocked
+  column that says what each card waits on. An epic counts both statuses as
+  not started.
+- **Status changes are validated.** `task start`/`done` and the MCP
+  `katra_task_set_status` refuse a status the node's type does not have, and a
+  `blocked` or `waiting_on_owner` the node cannot support, and write nothing.
+  Only problems the change introduces are refused; an older odd value
+  elsewhere in the node does not block it.
+- **Effort is a fixed scale, `XS|S|M|L|XL`.** `task new --effort` and the MCP
+  `task_new` tool accept any case and write uppercase, and refuse anything
+  else with the scale in the error. Files already on disk still read; `doctor`
+  will report odd values in a later change.
+- **`owner` and `blocked_by` frontmatter keys** for tasks and epics: who
+  answers for a node, and what it waits on (node slugs, or free text for an
+  outside blocker). Both are optional, and a node without them is written
+  exactly as before. `core.ValidateNode` checks them for writers; readers
+  never reject a node.
 - **`rawHTML: allow|sanitize`** in `config.yml`. `sanitize` strips raw HTML from
   entries; the default keeps it.
 - **Windows release support.** Tagged releases now include amd64 and arm64 zip
