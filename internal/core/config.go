@@ -148,8 +148,14 @@ func (c Config) commitPrefix() string {
 // loadConfig reads config.yml from a katra directory.
 func loadConfig(dir string) (Config, error) {
 	var c Config
-	b, err := os.ReadFile(filepath.Join(dir, ConfigFile))
-	if err != nil {
+	var b []byte
+	var err error
+	// A config.yml that may not be read counts as an empty one. A parse error
+	// would otherwise quote the target back.
+	s := &Store{Dir: dir}
+	if path := filepath.Join(dir, ConfigFile); !s.readable(path) {
+		s.warnSkipped(path)
+	} else if b, err = os.ReadFile(path); err != nil {
 		return c, err
 	}
 	if err := yaml.Unmarshal(b, &c); err != nil {

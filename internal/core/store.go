@@ -97,6 +97,10 @@ func InitStore(dir, title string) (*Store, error) {
 	if fileExists(filepath.Join(dir, ConfigFile)) {
 		return nil, fmt.Errorf("katra already exists at %s", dir)
 	}
+	// A dangling link here would send the new config wherever it points.
+	if _, err := os.Lstat(filepath.Join(dir, ConfigFile)); err == nil {
+		return nil, (&Store{Dir: dir}).linkRefused(filepath.Join(dir, ConfigFile))
+	}
 	for _, d := range []string{
 		dir,
 		filepath.Join(dir, "entries"),
@@ -148,6 +152,10 @@ func (s *Store) ListNodes(types ...string) ([]Entry, error) {
 	var out []Entry
 	for _, t := range types {
 		dir := s.DirForType(t)
+		if !s.readable(dir) {
+			s.warnSkipped(dir)
+			continue
+		}
 		ents, err := os.ReadDir(dir)
 		if err != nil {
 			if os.IsNotExist(err) {
@@ -159,7 +167,12 @@ func (s *Store) ListNodes(types ...string) ([]Entry, error) {
 			if de.IsDir() || !strings.HasSuffix(de.Name(), ".md") {
 				continue
 			}
-			e, err := ParseEntry(filepath.Join(dir, de.Name()))
+			path := filepath.Join(dir, de.Name())
+			if !s.readable(path) {
+				s.warnSkipped(path)
+				continue
+			}
+			e, err := ParseEntry(path)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", de.Name(), err)
 			}
@@ -238,6 +251,9 @@ func (s *Store) NewNode(nodeType string, fm Frontmatter, body string) (*Entry, e
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
+	}
+	if !s.readable(path) {
+		return nil, s.linkRefused(path)
 	}
 	e := Entry{Path: path, Slug: slugFromFilename(path), FM: fm, Body: body}
 	if err := e.Save(); err != nil {

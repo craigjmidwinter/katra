@@ -430,6 +430,10 @@ func (s *Store) offerMemoryLocked(ids []string, workGenID string) error {
 // --- ledger persistence -----------------------------------------------------
 
 func (s *Store) loadLedger() (*memoryLedger, error) {
+	if !s.inKatra(s.ledgerPath()) {
+		s.warnSkipped(s.ledgerPath())
+		return &memoryLedger{Version: ledgerVersion}, nil
+	}
 	b, err := os.ReadFile(s.ledgerPath())
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -452,6 +456,9 @@ func (s *Store) loadLedger() (*memoryLedger, error) {
 func (s *Store) saveLedger(l *memoryLedger) error {
 	if err := os.MkdirAll(s.StateDir(), 0o755); err != nil {
 		return err
+	}
+	if !s.inKatra(s.StateDir()) {
+		return s.linkRefused(s.StateDir())
 	}
 	if err := s.ensureStateIgnored(); err != nil {
 		return err
@@ -482,6 +489,9 @@ func (s *Store) saveLedger(l *memoryLedger) error {
 // own .gitignore so the private ledger never gets committed.
 func (s *Store) ensureStateIgnored() error {
 	giPath := filepath.Join(s.Dir, ".gitignore")
+	if !s.inKatra(giPath) {
+		return s.linkRefused(giPath)
+	}
 	existing, _ := os.ReadFile(giPath)
 	for _, line := range strings.Split(string(existing), "\n") {
 		switch strings.TrimSpace(line) {

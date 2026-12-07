@@ -11,6 +11,11 @@ first release, everything lands under `[Unreleased]`.
 
 ### Security
 
+- **Nothing in a katra is read through a link that leaves it.** A cloned katra
+  could ship a node, a type directory, `config.yml` or a state file that was
+  really a link to any file on the host, and katra rendered and published it.
+  Such a path is now skipped with a warning, and writes through it are refused.
+  Links that stay inside the katra still work.
 - **An embed's `src` must be a relative path.** Anything else renders as a
   placeholder. The page policy already blocked external frames.
 - **Every media path that leads outside `media/` gets the same 403,** whether or

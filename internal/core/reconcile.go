@@ -172,6 +172,11 @@ func (s *Store) withStateLock(fn func() error) error {
 	if err := os.MkdirAll(s.StateDir(), 0o755); err != nil {
 		return fn()
 	}
+	// Opening the lock would create it wherever a link points. fn's own writes
+	// refuse for themselves.
+	if !s.inKatra(filepath.Join(s.StateDir(), ".lock")) {
+		return fn()
+	}
 	_ = s.ensureStateIgnored()
 	f, err := os.OpenFile(filepath.Join(s.StateDir(), ".lock"), os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
@@ -187,6 +192,10 @@ func (s *Store) withStateLock(fn func() error) error {
 }
 
 func (s *Store) loadSessions() (*sessionLedger, error) {
+	if !s.inKatra(s.sessionLedgerPath()) {
+		s.warnSkipped(s.sessionLedgerPath())
+		return &sessionLedger{Version: agentStateVersion, Sessions: map[string]*agentSession{}}, nil
+	}
 	b, err := os.ReadFile(s.sessionLedgerPath())
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -215,6 +224,11 @@ func (s *Store) saveSessions(l *sessionLedger) error {
 // fail OPEN (treat coverage as satisfied / evaluation as non-applicable) rather
 // than mistaking a corrupt file for "no declaration" and blocking (§ fix #7).
 func (s *Store) loadReceipts() (*receiptLedger, error) {
+	// An error, like a corrupt ledger, so that callers fail open.
+	if !s.inKatra(s.receiptLedgerPath()) {
+		s.warnSkipped(s.receiptLedgerPath())
+		return nil, s.linkRefused(s.receiptLedgerPath())
+	}
 	b, err := os.ReadFile(s.receiptLedgerPath())
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -239,6 +253,9 @@ func (s *Store) saveReceipts(l *receiptLedger) error {
 func (s *Store) writeStateJSON(path, pattern string, v any) error {
 	if err := os.MkdirAll(s.StateDir(), 0o755); err != nil {
 		return err
+	}
+	if !s.inKatra(s.StateDir()) {
+		return s.linkRefused(s.StateDir())
 	}
 	if err := s.ensureStateIgnored(); err != nil {
 		return err

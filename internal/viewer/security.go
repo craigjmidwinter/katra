@@ -131,36 +131,16 @@ func mediaRoot(s *core.Store) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if isOrHolds(media, store) {
+	if core.IsOrHolds(media, store) {
 		return "", errMediaHolds
 	}
-	if state := filepath.Join(store, ".state"); isOrHolds(state, media) {
+	if state := filepath.Join(store, ".state"); core.IsOrHolds(state, media) {
 		return "", errMediaState
 	}
 	if !within(store, media) && !s.AllowExternalMedia {
 		return "", errMediaOutside
 	}
 	return media, nil
-}
-
-// isOrHolds reports whether dir is p or one of p's parents. It compares the
-// files themselves, so another spelling of a name on a case-insensitive disk
-// does not get past it.
-func isOrHolds(dir, p string) bool {
-	want, err := os.Stat(dir)
-	if err != nil {
-		return false
-	}
-	for {
-		if got, err := os.Stat(p); err == nil && os.SameFile(want, got) {
-			return true
-		}
-		parent := filepath.Dir(p)
-		if parent == p {
-			return false
-		}
-		p = parent
-	}
 }
 
 // within reports whether p is root or below it. Both must be clean paths.

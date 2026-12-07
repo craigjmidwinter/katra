@@ -64,7 +64,12 @@ func (s *Store) ImportMedia(src, name string) (string, error) {
 		return "", err
 	}
 	dst := filepath.Join(s.MediaDir(), name)
-	for n := 2; fileExists(dst); n++ {
+	// Lstat, so that a dangling link counts as taken and is not written through.
+	taken := func(p string) bool {
+		_, err := os.Lstat(p)
+		return err == nil
+	}
+	for n := 2; taken(dst); n++ {
 		ext := filepath.Ext(name)
 		base := strings.TrimSuffix(name, ext)
 		dst = filepath.Join(s.MediaDir(), fmt.Sprintf("%s-%d%s", base, n, ext))
