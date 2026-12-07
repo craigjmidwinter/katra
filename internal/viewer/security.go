@@ -194,13 +194,28 @@ func serveMedia(w http.ResponseWriter, r *http.Request, s *core.Store, rel strin
 	// nothing about where the link led.
 	root, name, err := openMedia(mediaDir, p)
 	if errors.Is(err, errOutsideMedia) {
-		http.Error(w, "forbidden: media link points outside media/", http.StatusForbidden)
+		refuseOutside(w)
 		return
 	} else if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 	defer root.Close()
+	afterMediaCheck()
+	// Open before answering, so that a link swapped in since the check gets
+	// the same refusal rather than a 500, and nothing is opened twice.
+	opened, err := openForServing(root.FS(), name)
+	if err != nil {
+		if _, rerr := resolveInside(mediaDir, p); errors.Is(rerr, errOutsideMedia) {
+			refuseOutside(w)
+		} else if errors.Is(err, os.ErrNotExist) {
+			http.NotFound(w, r)
+		} else {
+			serverError(w, err)
+		}
+		return
+	}
+	defer opened.close()
 	h := w.Header()
 	h.Set("Cache-Control", "no-cache")
 	h.Set("Content-Security-Policy", MediaPolicy(htmlToServe(root.FS(), name)))
@@ -213,10 +228,71 @@ func serveMedia(w http.ResponseWriter, r *http.Request, s *core.Store, rel strin
 	if r.Header.Get("Origin") == "null" {
 		h.Set("Access-Control-Allow-Origin", "null")
 	}
-	http.ServeFileFS(w, r, root.FS(), name)
+	http.ServeFileFS(w, r, opened, name)
 }
 
 var errOutsideMedia = errors.New("resolves outside the media directory")
+
+// refuseOutside answers every media path that leads outside media/. It is 403
+// whether or not anything is there, so a client cannot use the answer to learn
+// what exists on the host.
+func refuseOutside(w http.ResponseWriter) {
+	http.Error(w, "forbidden: media link points outside media/", http.StatusForbidden)
+}
+
+// afterMediaCheck runs between the containment check and the open. Tests swap a
+// link in here.
+var afterMediaCheck = func() {}
+
+// openedFS hands http.ServeFileFS the files already opened for a request.
+type openedFS struct {
+	fs.FS
+	files map[string]fs.File
+}
+
+func (o openedFS) Open(name string) (fs.File, error) {
+	if f, ok := o.files[name]; ok {
+		delete(o.files, name) // the caller closes it
+		return f, nil
+	}
+	return o.FS.Open(name)
+}
+
+func (o openedFS) close() {
+	for _, f := range o.files {
+		_ = f.Close()
+	}
+}
+
+// openForServing opens name and, for a directory, its index.html: everything
+// http.ServeFileFS reads. The names are the ones it will ask for.
+func openForServing(fsys fs.FS, name string) (openedFS, error) {
+	out := openedFS{FS: fsys, files: map[string]fs.File{}}
+	if name == "/" {
+		name = "."
+	}
+	f, err := fsys.Open(name)
+	if err != nil {
+		return out, err
+	}
+	out.files[name] = f
+	fi, err := f.Stat()
+	if err != nil {
+		out.close()
+		return out, err
+	}
+	if fi.IsDir() {
+		index := path.Join(name, "index.html")
+		switch i, err := fsys.Open(index); {
+		case err == nil:
+			out.files[index] = i
+		case !errors.Is(err, os.ErrNotExist):
+			out.close()
+			return out, err
+		}
+	}
+	return out, nil
+}
 
 // resolveInside follows every symlink in p and returns what would be opened,
 // or errOutsideMedia when that is not under root. root must already be
@@ -225,12 +301,37 @@ var errOutsideMedia = errors.New("resolves outside the media directory")
 func resolveInside(root, p string) (string, error) {
 	resolved, err := filepath.EvalSymlinks(p)
 	if err != nil {
+		// Nothing to open. Where it would have led still decides the answer.
+		if !within(root, destination(p, 0)) {
+			return "", errOutsideMedia
+		}
 		return "", err
 	}
 	if !within(root, resolved) {
 		return "", errOutsideMedia
 	}
 	return resolved, nil
+}
+
+// destination follows p's links as far as they go, whether or not anything is
+// at the end. hops bounds a link loop.
+func destination(p string, hops int) string {
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		return resolved
+	}
+	parent := filepath.Dir(p)
+	if parent == p {
+		return p
+	}
+	dir := destination(parent, hops)
+	cur := filepath.Join(dir, filepath.Base(p))
+	if target, err := os.Readlink(cur); err == nil && hops < 40 {
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(dir, target)
+		}
+		return destination(target, hops+1)
+	}
+	return cur
 }
 
 // openMedia resolves the media path p and returns the media directory opened as
