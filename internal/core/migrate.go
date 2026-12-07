@@ -43,6 +43,16 @@ type TagMigration struct {
 // so a tag would look free to fill them, and Apply edits the raw YAML, where
 // filling one erases what was written by hand.
 func PlanInterimTags(nodes []Entry) []TagMigration {
+	return planMigration(nodes, false)
+}
+
+// PlanInterimTagsAndStatuses is PlanInterimTags that also rewrites a task's
+// `status: open`, a spelling from before the lifecycle was fixed, to todo.
+func PlanInterimTagsAndStatuses(nodes []Entry) []TagMigration {
+	return planMigration(nodes, true)
+}
+
+func planMigration(nodes []Entry, normalizeStatus bool) []TagMigration {
 	var out []TagMigration
 	for _, n := range nodes {
 		if n.Kind() != "task" && n.Kind() != "epic" {
@@ -121,6 +131,14 @@ func PlanInterimTags(nodes []Entry) []TagMigration {
 			m.Changes = append(m.Changes, fmt.Sprintf("tags: drop %d migrated", len(n.FM.Tags)-len(kept)))
 			m.Node.FM.Tags = kept
 		}
+		if normalizeStatus && n.FM.Status == "open" {
+			if n.Kind() == "task" {
+				m.Node.FM.Status = "todo"
+				m.Changes = append(m.Changes, "status: open → todo")
+			} else {
+				m.Skipped = append(m.Skipped, `status "open": todo is not an epic status, set it by hand`)
+			}
+		}
 		if len(m.Changes) > 0 || len(m.Skipped) > 0 {
 			out = append(out, m)
 		}
@@ -192,6 +210,7 @@ func (m TagMigration) Apply() error {
 			seq.Content = kept
 		}
 	}
+	setScalar(mp, "status", m.Node.FM.Status)
 	setScalar(mp, "effort", m.Node.FM.Effort)
 	setScalar(mp, "owner", m.Node.FM.Owner)
 	if len(m.Node.FM.BlockedBy) > 0 {
@@ -216,7 +235,7 @@ func (m TagMigration) Apply() error {
 
 	// Never write a file katra cannot read back with the values planned.
 	got, err := parseEntryBytes(m.Node.Path, out.Bytes())
-	if err != nil || len(got.Unreadable) > 0 || got.FM.Owner != m.Node.FM.Owner ||
+	if err != nil || len(got.Unreadable) > 0 || got.FM.Owner != m.Node.FM.Owner || got.FM.Status != m.Node.FM.Status ||
 		got.FM.Effort != m.Node.FM.Effort || strings.Join(got.FM.BlockedBy, "\x00") != strings.Join(m.Node.FM.BlockedBy, "\x00") {
 		return fmt.Errorf("%s: the migrated frontmatter does not read back as planned (%v %v) — file left unchanged", m.Node.Path, err, got.Unreadable)
 	}

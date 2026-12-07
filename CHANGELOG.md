@@ -53,6 +53,8 @@ first release, everything lands under `[Unreleased]`.
 
 ### Added
 
+- **`katra migrate interim-tags --normalize-status`** rewrites a task's
+  `status: open` to `todo`. It is a dry run unless `--write` or `--apply`.
 - **`katra migrate interim-tags [--write]`** moves `owner:`, `blocked-by:` and
   `size:` tags into `owner`, `blocked_by` and `effort`. It is a dry run by
   default, edits only the migrated lines, and is idempotent. Conflicts are

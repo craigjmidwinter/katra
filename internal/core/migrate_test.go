@@ -124,3 +124,29 @@ func TestInterimTagConflictsStayTags(t *testing.T) {
 		t.Errorf("an entry was planned: %+v", plan)
 	}
 }
+
+// TestNormalizeStatusPlan: each change is reported, an unreadable node is
+// skipped whole, and an epic's open is reported rather than guessed.
+func TestNormalizeStatusPlan(t *testing.T) {
+	mk := func(kind, status string, unreadable ...string) Entry {
+		return Entry{Slug: "n", FM: Frontmatter{Type: kind, Status: status}, Unreadable: unreadable}
+	}
+	plan := PlanInterimTagsAndStatuses([]Entry{mk("task", "open")})
+	if len(plan) != 1 || plan[0].Node.FM.Status != "todo" || strings.Join(plan[0].Changes, "|") != "status: open → todo" {
+		t.Errorf("open task: %+v", plan)
+	}
+	for _, n := range []Entry{mk("task", "open", "line 1: odd"), mk("epic", "open")} {
+		plan := PlanInterimTagsAndStatuses([]Entry{n})
+		if len(plan) != 1 || plan[0].Changed() || len(plan[0].Skipped) != 1 {
+			t.Errorf("%s: want one skip and no change, got %+v", n.Kind(), plan)
+		}
+	}
+	for _, status := range []string{"todo", "doing", "done", "cut", "Open", ""} {
+		if plan := PlanInterimTagsAndStatuses([]Entry{mk("task", status)}); len(plan) != 0 {
+			t.Errorf("status %q was planned: %+v", status, plan)
+		}
+	}
+	if plan := PlanInterimTags([]Entry{mk("task", "open")}); len(plan) != 0 {
+		t.Errorf("PlanInterimTags moved a status: %+v", plan)
+	}
+}

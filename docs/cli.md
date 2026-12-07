@@ -200,7 +200,7 @@ so the derived half survives even if the session does nothing. It stays silent
 when nothing is in flight, because a hook that fires every time is one people
 mute.
 
-### `katra migrate interim-tags [--write]`
+### `katra migrate interim-tags [--write] [--normalize-status]`
 
 Move the tags a katra used before these keys existed into the keys:
 `owner:<who>` becomes `owner`, `blocked-by:<slug>` an item in `blocked_by`, and
@@ -215,12 +215,16 @@ second run finds nothing to do.
 A task or epic with a frontmatter value katra cannot read (a list under
 `owner`, say) is skipped whole and listed; fix it by hand and run again.
 
+With `--normalize-status`, a task's `status: open` is also rewritten to `todo`,
+under the same rules: a dry run until `--write` (or `--apply`), and a node with an
+unreadable value is skipped. An epic's `open` is reported and left.
+
 A conflict stays a tag and is reported: two owner tags or two size tags on one
 node, an owner tag that disagrees with an existing `owner`, a size off the
 scale. Each file is checked to read back with the planned values before it is
 replaced, and is replaced by a rename, so an interrupted run leaves whole
-files. A file's own list indent is kept. Statuses are
-not changed; a task that gains `blocked_by` stays as it was until someone runs
+files. A file's own list indent is kept. No other status is
+changed; a task that gains `blocked_by` stays as it was until someone runs
 `katra task block`.
 
 ### `katra doctor`

@@ -17,16 +17,17 @@ func migrateCmd() *cobra.Command {
 }
 
 func migrateInterimTagsCmd() *cobra.Command {
-	var write bool
+	var write, normalizeStatus bool
 	cmd := &cobra.Command{
-		Use:   "interim-tags [--write]",
+		Use:   "interim-tags [--write] [--normalize-status]",
 		Short: "Move owner:/blocked-by:/size: tags into owner, blocked_by and effort",
 		Long: "Move the interim tags a katra used before these keys existed into the keys:\n" +
 			"owner:<who> → owner, blocked-by:<slug> → blocked_by, size:<XS..XL> → effort.\n" +
-			"Migrated tags are dropped. Statuses are not changed: a task that gains\n" +
-			"blocked_by stays todo until someone runs `katra task block`.\n\n" +
+			"Migrated tags are dropped. A task that gains blocked_by stays todo until\n" +
+			"someone runs `katra task block`. The only status ever changed is a task's\n" +
+			"`open`, to todo, and only with --normalize-status.\n\n" +
 			"Without --write it prints the plan and changes no file. With --write it\n" +
-			"applies it; a second run finds nothing to do.",
+			"applies it (--apply is the same); a second run finds nothing to do.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, err := resolveStore()
@@ -38,6 +39,9 @@ func migrateInterimTagsCmd() *cobra.Command {
 				return err
 			}
 			plan := core.PlanInterimTags(nodes)
+			if normalizeStatus {
+				plan = core.PlanInterimTagsAndStatuses(nodes)
+			}
 			changed, skipped := 0, 0
 			for _, m := range plan {
 				if m.Changed() {
@@ -69,5 +73,7 @@ func migrateInterimTagsCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&write, "write", false, "apply the plan (default: print it and change nothing)")
+	cmd.Flags().BoolVar(&write, "apply", false, "same as --write")
+	cmd.Flags().BoolVar(&normalizeStatus, "normalize-status", false, "also rewrite a task's status: open to todo")
 	return cmd
 }
