@@ -193,6 +193,62 @@ func TestSetupUninstallChecksBeforeActing(t *testing.T) {
 	}
 }
 
+// TestSetupRefusesInvalidSettings is F1: setup used to ignore the parse error
+// and write its hooks over whatever the user had. It must fail, leave the file
+// byte for byte, and install nothing.
+func TestSetupRefusesInvalidSettings(t *testing.T) {
+	repo := t.TempDir()
+	if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
+		t.Skipf("git init: %v: %s", err, out)
+	}
+	t.Setenv("KATRA_REGISTRY", filepath.Join(t.TempDir(), "registry.yml"))
+	t.Setenv("KATRA_DIR", "")
+	t.Setenv("DEVLOG_DIR", "")
+	t.Chdir(repo)
+
+	settingsPath := filepath.Join(repo, ".claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settingsPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	orig := `{"model": "opus",}`
+	if err := os.WriteFile(settingsPath, []byte(orig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := setupCmd()
+	cmd.SetArgs(nil)
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "not valid JSON") {
+		t.Errorf("setup = %v, want a not-valid-JSON error", err)
+	}
+	if err := mergeKatraHooks(settingsPath, true); err == nil {
+		t.Error("mergeKatraHooks accepted invalid JSON")
+	}
+	if b, _ := os.ReadFile(settingsPath); string(b) != orig {
+		t.Errorf("settings.json was rewritten: %s", b)
+	}
+	for _, p := range []string{
+		filepath.Join(repo, ".claude", "skills", "katra", "SKILL.md"),
+		filepath.Join(repo, ".git", "hooks", "post-commit"),
+	} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("setup installed %s before refusing (stat err %v)", p, err)
+		}
+	}
+}
+
+// TestMergeKatraHooksAcceptsBlankAndNull: neither holds settings to lose.
+func TestMergeKatraHooksAcceptsBlankAndNull(t *testing.T) {
+	for _, src := range []string{"", " \n", "null"} {
+		p := filepath.Join(t.TempDir(), "settings.json")
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := mergeKatraHooks(p, true); err != nil {
+			t.Errorf("mergeKatraHooks(%q): %v", src, err)
+		}
+	}
+}
+
 // TestRemoveKatraHooksDeletesFileLeftEmpty covers a settings.json that only
 // ever held katra's hooks: nothing of the user's remains, so the file goes.
 func TestRemoveKatraHooksDeletesFileLeftEmpty(t *testing.T) {

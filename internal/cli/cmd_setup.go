@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -85,6 +86,13 @@ func setupCmd() *cobra.Command {
 				root = r
 			}
 
+			// A settings.json that cannot be read stops setup here, before it
+			// has installed half of itself.
+			settingsPath := filepath.Join(root, ".claude", "settings.json")
+			if _, _, err := readSettings(settingsPath); err != nil {
+				return fmt.Errorf("settings.json: %w", err)
+			}
+
 			// 2. Install the skill.
 			skillPath := filepath.Join(root, ".claude", "skills", "katra", "SKILL.md")
 			if err := os.MkdirAll(filepath.Dir(skillPath), 0o755); err != nil {
@@ -96,7 +104,6 @@ func setupCmd() *cobra.Command {
 			fmt.Printf("✓ skill → %s\n", rel(wd, skillPath))
 
 			// 3. Merge Claude Code hooks into .claude/settings.json.
-			settingsPath := filepath.Join(root, ".claude", "settings.json")
 			if err := mergeKatraHooks(settingsPath, !noGate); err != nil {
 				return fmt.Errorf("settings.json: %w", err)
 			}
@@ -131,9 +138,12 @@ func setupCmd() *cobra.Command {
 // settings.json, preserving any other settings and replacing only katra's own
 // prior entries (identified by their exact commands).
 func mergeKatraHooks(path string, gate bool) error {
-	settings := map[string]any{}
-	if b, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(b, &settings)
+	settings, _, err := readSettings(path)
+	if err != nil {
+		return err
+	}
+	if settings == nil {
+		settings = map[string]any{}
 	}
 	hooks, _ := settings["hooks"].(map[string]any)
 	if hooks == nil {
@@ -303,7 +313,7 @@ func hasGitDir(dir string) bool {
 }
 
 // readSettings parses a Claude Code settings.json. found is false, with no
-// error, when there is no file.
+// error, when there is no file or it is blank: neither holds anything to lose.
 func readSettings(path string) (settings map[string]any, found bool, err error) {
 	b, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -311,10 +321,12 @@ func readSettings(path string) (settings map[string]any, found bool, err error) 
 	} else if err != nil {
 		return nil, false, err
 	}
+	if len(bytes.TrimSpace(b)) == 0 {
+		return nil, false, nil
+	}
 	if err := json.Unmarshal(b, &settings); err != nil {
-		// Unlike setup, which overwrites from scratch, uninstall must not
-		// clobber a file it cannot read.
-		return nil, true, fmt.Errorf("not valid JSON, left unchanged — fix it or remove the katra entries by hand: %w", err)
+		// Neither setup nor uninstall may clobber a file it cannot read.
+		return nil, true, fmt.Errorf("not valid JSON, left unchanged — fix it by hand and run this again: %w", err)
 	}
 	return settings, true, nil
 }
