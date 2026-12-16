@@ -176,6 +176,40 @@ runs after the build. Check it by confirming a fresh build plus that step
 reproduces the committed file — looking at the page proves it worked once, not
 that it still works.
 
+### `katra primer [<base>..<head> | <branch>]`
+
+Write a primer for a change: one document a reviewer reads before the diff. It
+holds, in order, the change in one paragraph; the katra records that motivated
+it (entries stamped with a commit in the range, records the range adds or
+changes, the decisions, tasks and epics those entries link, and slugs, ids and
+URLs named in the commit messages); the components it touches, by Go package or
+top-level folder, with a mermaid diagram when imports between packages
+changed; the code snippets worth opening, each with its `file:line`; risk and
+test notes; and a line saying it is a map, not a review verdict.
+
+With no argument the range is the current branch from its merge base with
+`main` (or `master`). `A..B` is taken as written; `A...B` and a bare branch
+measure from the merge base. katra writes no prose: the one-paragraph summary
+and the architecture are a scaffold of commit subjects and components under a
+`(summary not written)` marker. Everything else is complete and deterministic,
+and the command makes no network call beyond the `git ls-remote` that `--pr`
+may need.
+
+Binary files, files git ignores, and files that look secret (`.env*`, `*.pem`,
+`*.key`, `id_*`, `*secret*`, `*credential*`) are listed by path and never read.
+
+| Flag | Meaning |
+| --- | --- |
+| `--pr N` | Describe pull request `N`: `refs/pull/N/head` if fetched, else its hash from `git ls-remote origin`. No API call. |
+| `--stdout` | Print the markdown, titled, for a pull request description. |
+| `--out FILE` | Write the markdown to `FILE`, with record links relative to it. |
+| `--max-snippets N` | Most snippets. Defaults to `8`. |
+| `--max-snippet-lines N` | Most lines in one snippet. Defaults to `30`. |
+
+The default output is a node of type `primer` in `entries/`, to commit with the
+branch so it travels with the pull request. Re-running on the same range
+updates it, and keeps any prose written into its first and third sections.
+
 ### `katra checkpoint`
 
 Capture open loops before losing context — status, not narrative.

@@ -47,6 +47,7 @@ func Execute(version string) {
 		reconcileCmd(),
 		migrateCmd(),
 		agentHookCmd(),
+		primerCmd(),
 	)
 	if err := root.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)

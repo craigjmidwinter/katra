@@ -83,6 +83,14 @@ first release, everything lands under `[Unreleased]`.
 
 ### Added
 
+- **`katra primer`** writes a reviewer's primer for a change: what it does,
+  the katra records that motivated it, the components it touches, the
+  snippets worth opening and the risky files, read before the diff. It is a
+  committed `type: primer` draft by default, or `--stdout` / `--out FILE`. It
+  is model-free and offline; the summary and architecture are left as a
+  marked scaffold. Secret-looking, binary and ignored files are listed by
+  path and never read.
+
 - **`katra migrate interim-tags --normalize-status`** rewrites a task's
   `status: open` to `todo`. It is a dry run unless `--write` or `--apply`.
 - **`katra migrate interim-tags [--write]`** moves `owner:`, `blocked-by:` and

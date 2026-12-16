@@ -78,6 +78,15 @@ type Frontmatter struct {
 	Supersedes   []string   `yaml:"supersedes,omitempty"`    // decision chain
 	SupersededBy []string   `yaml:"superseded-by,omitempty"` // mirror of supersedes
 
+	// Primer fields (type: primer, written by `katra primer`). Range is the
+	// range as it was named, and the primer's identity: a re-run on the same
+	// range updates this node. Base and Head are the full hashes it last
+	// described; Records the slugs it linked.
+	Range   string     `yaml:"range,omitempty"`
+	Base    string     `yaml:"base,omitempty"`
+	Head    string     `yaml:"head,omitempty"`
+	Records StringList `yaml:"records,omitempty"`
+
 	// Extra holds every frontmatter key this version of katra does not know,
 	// so that saving a node writes them back instead of erasing them. The
 	// format promises that an unknown key is ignored (docs/format.md); without

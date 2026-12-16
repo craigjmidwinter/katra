@@ -76,7 +76,7 @@ entry logged rather than a draft. The full key set, by what it applies to:
 | `title` | string | Required. |
 | `date` | string | `YYYY-MM-DD`. Quoted, because YAML would otherwise parse it as a date. |
 | `time` | string | `HH:MM:SS`. Orders nodes created on the same day. |
-| `type` | string | `entry` (or absent), `task`, `epic`, `decision`, `article`. |
+| `type` | string | `entry` (or absent), `task`, `epic`, `decision`, `article`, `primer`. |
 | `tags` | list | |
 | `summary` | string | One line, shown in the index. |
 
@@ -130,6 +130,24 @@ task points at it, but nothing has been built yet. It is optional — `todo →
 doing` is still a legal transition, and `katra epic rollup` treats a
 `specced`-only epic the same as `planned`, because a spec is thinking, not
 work.
+
+### Primers
+
+A primer is a reviewer's map of a change, written by `katra primer`. It lives
+in `entries/` with `type: primer`, so it is never a draft a stamp lands on.
+
+| Key | Type | Notes |
+| --- | --- | --- |
+| `range` | string | The range as it was named (`main..my-branch`). Its identity: a re-run on the same range rewrites this node. |
+| `base` | string | Full hash of the base commit it last described. |
+| `head` | string | Full hash of the head commit it last described. |
+| `records` | list | Slugs of the records it links. |
+
+Its body has six `##` sections in a fixed order: *The change*, *What
+motivated it*, *How it is built*, *Where to look*, *Risk and test notes* and
+*What this primer is not*. A section whose prose is still to be written
+carries the text `(summary not written)`; a re-run replaces such a section and
+keeps any other.
 
 ## A draft is an entry with no hash
 
