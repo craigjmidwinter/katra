@@ -180,7 +180,7 @@ func serveMedia(w http.ResponseWriter, r *http.Request, s *core.Store, rel strin
 		http.NotFound(w, r)
 		return
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }() // a read-only root: closing it loses nothing
 	afterMediaCheck()
 	// Open before answering, so that a link swapped in since the check gets
 	// the same refusal rather than a 500, and nothing is opened twice.

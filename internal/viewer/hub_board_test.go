@@ -74,7 +74,7 @@ func TestHubBoardShowsBlockedColumn(t *testing.T) {
 		t.Fatalf("missing Blocked column with both tasks:\n%s", html)
 	}
 	bi, si := strings.Index(html, "<h2>Blocked"), strings.Index(html, "<h2>Specced")
-	if di := strings.Index(html, "<h2>Doing"); !(di < bi && bi < si) {
+	if di := strings.Index(html, "<h2>Doing"); di >= bi || bi >= si {
 		t.Fatalf("Blocked not between Doing and Specced: %d %d %d", di, bi, si)
 	}
 	section := html[bi:si]

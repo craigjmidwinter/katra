@@ -214,17 +214,19 @@ func (p hubInstallPlan) preview(w io.Writer) {
 	if _, err := os.Stat(p.plistPath); err == nil {
 		note = "(exists; would be replaced)"
 	}
-	fmt.Fprintf(w, "dry run: nothing written, nothing loaded\n\n")
-	fmt.Fprintf(w, "would write   %s %s\n", p.plistPath, note)
-	fmt.Fprintf(w, "would run     launchctl unload %s\n", p.plistPath)
-	fmt.Fprintf(w, "would run     launchctl load -w %s\n", p.plistPath)
+	// A preview to the terminal: a failed write has nowhere better to be
+	// reported than the terminal it failed on, and nothing depends on it.
+	_, _ = fmt.Fprintf(w, "dry run: nothing written, nothing loaded\n\n")
+	_, _ = fmt.Fprintf(w, "would write   %s %s\n", p.plistPath, note)
+	_, _ = fmt.Fprintf(w, "would run     launchctl unload %s\n", p.plistPath)
+	_, _ = fmt.Fprintf(w, "would run     launchctl load -w %s\n", p.plistPath)
 	extra := ""
 	for _, f := range p.flags {
 		extra += " " + f
 	}
-	fmt.Fprintf(w, "agent runs    %s hub serve --port %d%s (at login, kept alive)\n", p.binary, p.port, extra)
-	fmt.Fprintf(w, "logs to       %s\n\n", p.logPath)
-	fmt.Fprintf(w, "plist:\n%s", p.plist)
+	_, _ = fmt.Fprintf(w, "agent runs    %s hub serve --port %d%s (at login, kept alive)\n", p.binary, p.port, extra)
+	_, _ = fmt.Fprintf(w, "logs to       %s\n\n", p.logPath)
+	_, _ = fmt.Fprintf(w, "plist:\n%s", p.plist)
 }
 
 func hubUninstallCmd() *cobra.Command {

@@ -350,7 +350,7 @@ func copyTree(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	defer media.Close()
+	defer func() { _ = media.Close() }() // a read-only root: closing it loses nothing
 	// open holds the resolved directories on the way down, so that a link back
 	// to one of them ends there instead of recursing for ever.
 	open := map[string]bool{}

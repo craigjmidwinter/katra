@@ -20,7 +20,7 @@ func TestMediaOpenRefusesALinkSwappedInAfterTheCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }() // a read-only root: closing it loses nothing
 
 	p := filepath.Join(s.MediaDir(), "a.txt")
 	if err := os.Remove(p); err != nil {
